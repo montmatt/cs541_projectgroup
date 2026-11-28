@@ -108,7 +108,11 @@ uv run scripts/train_mae.py --decoder causal --init random
 uv run scripts/train_mae.py --decoder upconv
 uv run scripts/evaluate.py checkpoints/mae_vit_d8_pretrained.pt --mae
 uv run scripts/preview_mae.py [--ckpt <decoder ckpt>]     # grid: balls / recon / defective / recon
+uv run scripts/run_grid.py [--dry-run] [--only 1 4]       # the whole experiment grid, resumable
 ```
+
+Every run logs to the team wandb project (group `vitmae-grid`). To run the full grid on Google Colab
+(Drive-backed checkpoints, wandb via Colab Secrets), follow [`docs/COLAB.md`](docs/COLAB.md).
 
 Saved decoders are `checkpoints/mae_<decoder>_d<depth>_<init>.pt` (decoder weights + config, about 0.1 GB). Runs on CUDA (bf16), MPS and CPU. On an M2 MacBook Air (16 GB): about 1.3 s per batch of 32, about 100 s per epoch, about 5 GB of device memory.
 
