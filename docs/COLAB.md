@@ -1,0 +1,127 @@
+# Running the ViTMAE experiment grid on Google Colab
+
+This guide runs `scripts/run_grid.py` (10 runs: zero-shot and finetuned decoders on a frozen,
+pretrained ViT-L MAE encoder) on a Colab GPU. Every run logs to the **team** wandb entity
+`neelawsare-worcester-polytechnic-institute`, project `golf-ball-defect-detection`, group `vitmae-grid`.
+
+Each block below is one notebook cell. Run them in order in a new notebook.
+
+## 1. Pick a GPU runtime
+
+*Runtime → Change runtime type → GPU.* On Colab Pro, pick an A100 or L4; a T4 also works, just slower.
+Then check that the GPU is attached:
+
+```python
+!nvidia-smi
+```
+
+## 2. Mount Google Drive for checkpoints
+
+Colab's disk is wiped when the session ends, so `checkpoints/` lives on Drive. That keeps three
+things across sessions: the 1.3 GB pretrained MAE weights (downloaded once), every trained decoder,
+and `grid_done.txt`, the list of finished rows that makes the grid resumable.
+
+```python
+from google.colab import drive
+drive.mount("/content/drive")
+!mkdir -p /content/drive/MyDrive/cs541/checkpoints
+```
+
+## 3. Get the code (and data)
+
+The repo is public, so no token is needed. The cleaned dataset (`data/cleaned_final/`, 22 MB) is
+checked into git, so cloning also brings the data. Rerunning this cell on a later session pulls the
+latest commits instead of cloning again.
+
+```python
+BRANCH = "dan-vitmae-decoders"  # use "dan-vitmae-decoders-impl" until the PR into it is merged
+%cd /content
+![ -d cs541_projectgroup ] || git clone -b {BRANCH} https://github.com/montmatt/cs541_projectgroup.git
+%cd /content/cs541_projectgroup
+!git checkout -q {BRANCH} && git pull -q
+!ln -sfn /content/drive/MyDrive/cs541/checkpoints checkpoints
+!ls -l checkpoints
+```
+
+`checkpoints` should show as a link (`->`) pointing at the Drive folder.
+
+## 4. Install dependencies
+
+The project is managed with uv (see `pyproject.toml`). `uv sync` downloads a Python version that
+matches the project (≥3.12) and installs the CUDA build of PyTorch from PyPI into `.venv`. It takes
+a minute or two; Colab's own Python packages aren't used.
+
+```python
+!pip install -q uv
+!uv sync
+```
+
+## 5. Log in to wandb (team, not personal)
+
+1. Get your API key from https://wandb.ai/authorize.
+2. In Colab, open **Secrets** (the key icon in the left sidebar), add a secret named
+   `WANDB_API_KEY` with the key as its value, and turn on notebook access.
+
+```python
+import os
+from google.colab import userdata
+os.environ["WANDB_API_KEY"] = userdata.get("WANDB_API_KEY")
+```
+
+The API key only says *who* you are. *Where* runs go is set in the code: `train_mae.py` passes
+`entity="neelawsare-worcester-polytechnic-institute"` to `wandb.init`, so runs land in the team even
+if your personal account is your default. You must be a member of the team. Check by opening
+https://wandb.ai/neelawsare-worcester-polytechnic-institute. Using Secrets keeps the key out of
+the notebook, so you can share the notebook safely.
+
+## 6. Self-check on the GPU
+
+On the first session this downloads the pretrained weights to Drive (1.3 GB). It then checks that
+the weights load and the decoders work, and prints time and memory per training batch for each
+decoder type. Multiply the time by 66 (batches per epoch) for a rough epoch time.
+
+```python
+!uv run scripts/vitmae.py
+```
+
+## 7. Smoke test the grid (optional, about 3 minutes)
+
+Runs two rows end to end (one zero-shot, one trained for a single epoch) without logging to wandb.
+Smoke runs aren't recorded as done.
+
+```python
+!uv run scripts/run_grid.py --only 0 3a -- --epochs 1 --no-wandb
+```
+
+## 8. Run the grid
+
+```python
+!uv run scripts/run_grid.py --dry-run   # see the 10 commands first
+!uv run scripts/run_grid.py
+```
+
+Output streams live: each run prints its epochs, then its 4 scores (MSE mean/peak, SSIM mean/peak),
+and the wrapper ends with a summary table. Runs train for up to 40 epochs with early stopping
+(patience 5).
+
+**If the session disconnects**, rerun cells 2–5 and then `!uv run scripts/run_grid.py`. Rows listed in
+`checkpoints/grid_done.txt` are skipped; the row that was cut off starts over. To rerun specific
+rows: `--only 1 4 --force`.
+
+## 9. Look at the results
+
+Open https://wandb.ai/neelawsare-worcester-polytechnic-institute/golf-ball-defect-detection and
+filter or group by **Group = vitmae-grid** (the conv-AE sweep runs share this project).
+
+- **Runs table:** add the summary columns `mse mean/auroc`, `mse peak/auroc`, `ssim mean/auroc` and
+  `ssim peak/auroc` (plus `/caught` and `/flagged` for detection rates at the 5% false-alarm
+  threshold). Run names start with the grid row (`0-`, `0c-`, `1-`, …).
+- **Charts:** `train_loss` / `val_loss` per epoch for the trained rows.
+- **Media:** each run's `reconstructions` image. Rows are normal balls / reconstruction / defective
+  balls / reconstruction.
+
+Trained decoders are in Drive under `MyDrive/cs541/checkpoints/mae_*.pt`. Re-score one with
+`!uv run scripts/evaluate.py checkpoints/<file>.pt --mae [--eval-mask hide]`.
+
+Keep in mind that even an untrained model gets about 0.99 SSIM-peak AUROC on the synthetic defects
+(see the README), so treat the SSIM numbers relative to that floor.

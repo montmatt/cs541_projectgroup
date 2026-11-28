@@ -90,6 +90,34 @@ Saved in [`configs/best.json`](configs/best.json): wandb sweep `xb8exdu5`, run `
 
 Test result on the heavy synthetic defects: mean-error AUROC 0.983 (about 84% of defects caught at 2% false alarms), peak-error AUROC 0.978 (about 85% caught at 5%). Reproduce with `uv run scripts/evaluate.py checkpoints/best.pt --config configs/best.json`. `scripts/train.py` can't retrain this config yet (it lacks AdamW, the cosine schedule and most of these flags).
 
+## Pretrained ViTMAE + new decoders
+
+[`scripts/vitmae.py`](scripts/vitmae.py) ports Meta's [MAE](https://github.com/facebookresearch/mae) (CC-BY-NC 4.0) without timm and loads the official **ViT-Large** checkpoint `mae_visualize_vit_large.pth` (encoder + pixel decoder; downloaded to `checkpoints/` on first use, 1.3 GB). The encoder stays frozen; only a decoder is trained. Crops are upsampled to 224×224, repeated to 3 channels and ImageNet-normalized. Decoders:
+
+- `vit`: the original bidirectional transformer decoder (8 blocks), pretrained or random, any depth (pretrained uses the first *d* blocks)
+- `causal`: the same blocks with **prefix-causal** attention. Visible tokens attend to each other; masked tokens, in raster order, attend to all visible tokens and earlier masked ones.
+- `upconv`: tokens on the 14×14 grid → 2 residual conv blocks → 4 transposed convs → 224×224
+
+Training loss is MAE's masked-patch MSE restricted to ball pixels. For scoring, each image is reconstructed with 4 fixed complementary masks, so every patch is predicted from context (`--eval-mask keep` keeps ¼ visible per pass, as in training; `hide` hides ¼). Reconstructions then go through `evaluate.py`, which reports **MSE and SSIM** (1 − SSIM) scores, each as a mean and a peak.
+
+```bash
+uv run scripts/vitmae.py                                  # self-check: weights, decoders, device step timing
+uv run scripts/train_mae.py --decoder vit --zero-shot     # original decoder, no training
+uv run scripts/train_mae.py --decoder vit --init pretrained [--depth 4]
+uv run scripts/train_mae.py --decoder causal --init random
+uv run scripts/train_mae.py --decoder upconv
+uv run scripts/evaluate.py checkpoints/mae_vit_d8_pretrained.pt --mae
+uv run scripts/preview_mae.py [--ckpt <decoder ckpt>]     # grid: balls / recon / defective / recon
+uv run scripts/run_grid.py [--dry-run] [--only 1 4]       # the whole experiment grid, resumable
+```
+
+Every run logs to the team wandb project (group `vitmae-grid`). To run the full grid on Google Colab
+(Drive-backed checkpoints, wandb via Colab Secrets), follow [`docs/COLAB.md`](docs/COLAB.md).
+
+Saved decoders are `checkpoints/mae_<decoder>_d<depth>_<init>.pt` (decoder weights + config, about 0.1 GB). Runs on CUDA (bf16), MPS and CPU. On an M2 MacBook Air (16 GB): about 1.3 s per batch of 32, about 100 s per epoch, about 5 GB of device memory.
+
+**Caveat:** the heavy synthetic defects are easy for SSIM peak. An *untrained*, randomly initialized conv AE already gets 0.987 SSIM-peak AUROC, because flat black chunks have no local variance. Compare SSIM numbers against that floor, or against subtler defects.
+
 ## Setup
 
 This project uses uv.
