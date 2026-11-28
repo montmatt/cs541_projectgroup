@@ -113,9 +113,10 @@ def main():
         run.summary.update({"best_val_loss": best, "checkpoint": ckpt.name})
         print(f"\nsaved {ckpt.relative_to(ROOT)}  (best val {best:.4f})")
 
-    run.summary.update(evaluate(model, dev))
-    run.log({"reconstructions": wandb.Image(make_grid(model, dev),
-                                            caption="normal / recon / defective / recon")})
+    # run.log, not just the summary: wandb builds workspace charts only from logged metrics
+    # (logging also sets the summary to these values)
+    run.log({**evaluate(model, dev),
+             "reconstructions": wandb.Image(make_grid(model, dev), caption="normal / recon / defective / recon")})
     run.finish()
 
 

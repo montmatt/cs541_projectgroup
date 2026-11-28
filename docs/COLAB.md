@@ -113,12 +113,22 @@ rows: `--only 1 4 --force`.
 Open https://wandb.ai/neelawsare-worcester-polytechnic-institute/golf-ball-defect-detection and
 filter or group by **Group = vitmae-grid** (the conv-AE sweep runs share this project).
 
-- **Runs table:** add the summary columns `mse mean/auroc`, `mse peak/auroc`, `ssim mean/auroc` and
-  `ssim peak/auroc` (plus `/caught` and `/flagged` for detection rates at the 5% false-alarm
-  threshold). Run names start with the grid row (`0-`, `0c-`, `1-`, …).
-- **Charts:** `train_loss` / `val_loss` per epoch for the trained rows.
+- **Charts:** each score gets its own panel section (`mse mean/`, `ssim peak/`, …) with `auroc`,
+  `caught`, `flagged` (detection rates at the 5% false-alarm threshold) and `threshold`. Each run logs
+  these once, so switch a panel to a **bar chart** to compare runs side by side. `train_loss` /
+  `val_loss` per epoch are there for the trained rows. (Runs from before this change only have the
+  scores in their summary: use the Runs table columns or `grid_results.py` for those.)
+- **Runs table:** add columns such as `mse mean/auroc`. Run names start with the grid row (`0-`, `0c-`, `1-`, …).
 - **Media:** each run's `reconstructions` image. Rows are normal balls / reconstruction / defective
   balls / reconstruction.
+
+**Tables for notes or the paper:** `grid_results.py` prints markdown tables from wandb: the
+scores per run, and a training table showing which runs were still improving when they stopped
+(those need more epochs). It runs anywhere you're logged in to wandb, including your laptop:
+
+```python
+!uv run scripts/grid_results.py                 # AUROC; --field caught|flagged|threshold, --out results.md
+```
 
 Trained decoders are in Drive under `MyDrive/cs541/checkpoints/mae_*.pt`. Re-score one with
 `!uv run scripts/evaluate.py checkpoints/<file>.pt --mae [--eval-mask hide]`.
