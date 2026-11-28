@@ -135,3 +135,18 @@ Trained decoders are in Drive under `MyDrive/cs541/checkpoints/mae_*.pt`. Re-sco
 
 Keep in mind that even an untrained model gets about 0.99 SSIM-peak AUROC on the synthetic defects
 (see the README), so treat the SSIM numbers relative to that floor.
+
+## 10. More experiments (e.g. longer training)
+
+Rerun rows with other settings under a **tag**, so the first grid isn't overwritten:
+
+```python
+!uv run scripts/run_grid.py --tag ep100 --only 2 5 6 3a -- --epochs 100 --patience 10
+```
+
+Everything after `--` goes to each `train_mae.py` run. The tag is added to the checkpoint names
+(`mae_vit_d8_random_ep100.pt`) and run names (`2-vit-d8-random-ep100`), and set as a wandb tag.
+Resume works the same way after a disconnect (rerun the same command). Finished rows are recorded in
+`checkpoints/grid_done_ep100.txt`, separate from the first grid's file. Tagged runs stay in group
+`vitmae-grid`, so `grid_results.py` lists them alongside the originals for comparison. Use a new tag
+for each new setting.

@@ -10,6 +10,11 @@ uv run scripts/run_grid.py --dry-run     # print the commands only
 uv run scripts/run_grid.py --only 1 4 6  # a subset (row ids below)
 uv run scripts/run_grid.py --force       # rerun rows already done
 Extra args after -- go to every run, e.g. `-- --epochs 1 --no-wandb` for a quick smoke test.
+
+--tag reruns rows with other settings without touching the first grid: checkpoints get a _<tag>
+suffix, run names a -<tag> suffix (plus a wandb tag), and resume uses checkpoints/grid_done_<tag>.txt.
+Tagged runs count as done even with extra args (untagged runs with extra args never do):
+uv run scripts/run_grid.py --tag ep100 --only 2 5 6 3a -- --epochs 100 --patience 10
 """
 import argparse
 import os
@@ -32,21 +37,23 @@ GRID = [
     ("5", "causal-d8-random", "--decoder causal --init random"),
     ("6", "upconv", "--decoder upconv"),
 ]
-DONE = ROOT / "checkpoints" / "grid_done.txt"
 
 
 def main():
     p = argparse.ArgumentParser(epilog="rows: " + ", ".join(f"{r} ({d})" for r, d, _ in GRID))
     p.add_argument("--only", nargs="+", metavar="ROW", help="run only these rows")
     p.add_argument("--dry-run", action="store_true")
-    p.add_argument("--force", action="store_true", help="rerun rows listed in grid_done.txt")
+    p.add_argument("--force", action="store_true", help="rerun rows listed in the grid_done file")
+    p.add_argument("--tag", help="label for a rerun with other settings (separate checkpoints, run names, resume file)")
     p.add_argument("extra", nargs=argparse.REMAINDER, help="after --: extra train_mae.py args for every run")
     a = p.parse_args()
     extra = a.extra[1:] if a.extra[:1] == ["--"] else a.extra
     if a.only and (bad := set(a.only) - {r for r, _, _ in GRID}):
         p.error(f"unknown rows: {sorted(bad)}")
+    tag_args, suffix = (["--tag", a.tag], f"-{a.tag}") if a.tag else ([], "")
+    done_file = ROOT / "checkpoints" / (f"grid_done_{a.tag}.txt" if a.tag else "grid_done.txt")
 
-    done = set(DONE.read_text().split()) if DONE.exists() else set()
+    done = set(done_file.read_text().split()) if done_file.exists() else set()
     rows = [g for g in GRID if not a.only or g[0] in a.only]
     results = []
     for row, desc, args in rows:
@@ -54,7 +61,7 @@ def main():
             print(f"[{row}] {desc}: already done, skipping (--force to rerun)")
             continue
         cmd = [sys.executable, str(ROOT / "scripts" / "train_mae.py"), *args.split(),
-               "--run-name", f"{row}-{desc}", *extra]
+               "--run-name", f"{row}-{desc}{suffix}", *tag_args, *extra]
         print(f"\n[{row}] {desc}: {' '.join(cmd[1:])}", flush=True)
         if a.dry_run:
             continue
@@ -63,15 +70,15 @@ def main():
         code = subprocess.run(cmd, cwd=ROOT, env={**os.environ, "PYTHONUNBUFFERED": "1"}).returncode
         mins = (time.time() - t0) / 60
         results.append((row, desc, "ok" if code == 0 else f"FAILED ({code})", mins))
-        if code == 0 and not extra:  # smoke runs with extra args don't count as done
-            DONE.parent.mkdir(exist_ok=True)
-            with DONE.open("a") as f:
+        if code == 0 and (a.tag or not extra):  # untagged smoke runs with extra args don't count as done
+            done_file.parent.mkdir(exist_ok=True)
+            with done_file.open("a") as f:
                 f.write(row + "\n")
 
     if results:
-        print("\nrow  run                     status      minutes")
+        print(f"\n{'row':4s} {'run':31s} {'status':11s} minutes")
         for row, desc, status, mins in results:
-            print(f"{row:4s} {desc:23s} {status:11s} {mins:6.1f}")
+            print(f"{row:4s} {desc + suffix:31s} {status:11s} {mins:6.1f}")
         print("metrics: wandb project, group vitmae-grid")
     if any(s != "ok" for _, _, s, _ in results):
         sys.exit(1)

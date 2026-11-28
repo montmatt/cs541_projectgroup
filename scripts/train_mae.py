@@ -3,7 +3,7 @@ then evaluate normal vs synthetic-defect test balls with MSE and SSIM scores.
 
 Loss: MSE in ImageNet-normalized pixel space over masked patches ∩ ball pixels (MAE's loss, minus
 the background). Early stopping on the same loss over val with fixed masks. The best decoder is
-saved to checkpoints/mae_<decoder>_d<depth>_<init>.pt (decoder weights + config only).
+saved to checkpoints/mae_<decoder>_d<depth>_<init>[_<tag>].pt (decoder weights + config only).
 
 Every run logs to the team wandb (entity/project from sweep.py, group "vitmae-grid"): per-epoch
 losses, then all evaluation metrics and a reconstruction grid in the run summary.
@@ -59,6 +59,8 @@ def main():
     p.add_argument("--eval-mask", default="keep", choices=["keep", "hide"],
                    help="keep: each eval pass keeps 1/4 visible (as in training); hide: hides 1/4")
     p.add_argument("--run-name", help="wandb run name (default: wandb picks one)")
+    p.add_argument("--tag", help="added to the checkpoint name and as a wandb tag, so a rerun with other "
+                                 "settings (e.g. --tag ep100) doesn't overwrite the earlier checkpoint")
     p.add_argument("--no-wandb", action="store_true")
     a = p.parse_args()
     if a.decoder == "upconv":
@@ -69,7 +71,7 @@ def main():
     # entity is explicit so runs land in the team, not the personal default entity
     run = wandb.init(entity=ENTITY, project=PROJECT, group="vitmae-grid", name=a.run_name,
                      job_type="zero-shot" if a.zero_shot else "train", config=vars(a),
-                     mode="disabled" if a.no_wandb else None)
+                     tags=[a.tag] if a.tag else None, mode="disabled" if a.no_wandb else None)
 
     torch.manual_seed(0)
     dev = get_device()
@@ -80,6 +82,8 @@ def main():
 
     if not a.zero_shot:
         name = f"mae_{a.decoder}_d{a.depth}_{a.init}" if a.decoder != "upconv" else "mae_upconv"
+        if a.tag:
+            name += f"_{a.tag}"
         ckpt = ROOT / "checkpoints" / f"{name}.pt"
         ckpt.parent.mkdir(exist_ok=True)
         config = dict(decoder=a.decoder, depth=a.depth, init=a.init, mask_ratio=a.mask_ratio, eval_mask=a.eval_mask)

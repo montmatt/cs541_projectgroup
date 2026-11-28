@@ -109,6 +109,7 @@ uv run scripts/train_mae.py --decoder upconv
 uv run scripts/evaluate.py checkpoints/mae_vit_d8_pretrained.pt --mae
 uv run scripts/preview_mae.py [--ckpt <decoder ckpt>]     # grid: balls / recon / defective / recon
 uv run scripts/run_grid.py [--dry-run] [--only 1 4]       # the whole experiment grid, resumable
+uv run scripts/run_grid.py --tag ep100 --only 2 -- --epochs 100   # rerun rows with other settings
 uv run scripts/grid_results.py [--field caught]           # markdown results tables from wandb
 ```
 
