@@ -62,13 +62,19 @@ def auroc(normal, defect):
 
 
 def evaluate(model, dev):
-    """Print test AUROC and detection rates; thresholds come from the (all-normal) val split."""
+    """Print test AUROC and detection rates; thresholds come from the (all-normal) val split.
+    Returns them as {"<score>/auroc", "/threshold", "/caught", "/flagged"} for logging."""
     val, test = golf_balls("val"), golf_balls("test")
     sv, s0, s1 = scores(model, val, dev), scores(model, test, dev), scores(model, Defective(test), dev)
+    out = {}
     for i, name in enumerate(NAMES):
-        thr = sv[i].quantile(0.95)  # targets a 5% false-alarm rate
-        print(f"{name:9s}: test AUROC {auroc(s0[i], s1[i]):.3f}  |  threshold {thr:.5f}: "
-              f"defects caught {(s1[i] > thr).float().mean():.2f}, normals flagged {(s0[i] > thr).float().mean():.2f}")
+        thr = sv[i].quantile(0.95).item()  # targets a 5% false-alarm rate
+        r = {"auroc": auroc(s0[i], s1[i]), "threshold": thr,
+             "caught": (s1[i] > thr).float().mean().item(), "flagged": (s0[i] > thr).float().mean().item()}
+        print(f"{name:9s}: test AUROC {r['auroc']:.3f}  |  threshold {thr:.5f}: "
+              f"defects caught {r['caught']:.2f}, normals flagged {r['flagged']:.2f}")
+        out.update({f"{name}/{k}": v for k, v in r.items()})
+    return out
 
 
 def get_device():
