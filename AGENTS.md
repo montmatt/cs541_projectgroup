@@ -1,6 +1,6 @@
 # AGENTS.md
 
-CS541 group project: golf ball defect detection with an autoencoder trained on normal balls (high reconstruction error = damaged ball). All three datasets are normal balls; there is no defect test data yet. Four-person team; the repo holds datasets, data tooling, the cleaning pipeline, the data loader (`scripts/golf_dataset.py`), the autoencoder (`scripts/model.py`), training/eval (`scripts/train.py`, `scripts/evaluate.py`) and a wandb hyperparameter sweep (`scripts/sweep.py`).
+CS541 group project: golf ball defect detection with an autoencoder trained on normal balls (high reconstruction error = damaged ball). All three datasets are normal balls; there is no defect test data yet. Four-person team; the repo holds datasets, data tooling, the cleaning pipeline, the data loader (`scripts/golf_dataset.py`), the autoencoder (`scripts/model.py`), training/eval (`scripts/train.py`, `scripts/evaluate.py`), a wandb hyperparameter sweep (`scripts/sweep.py`) and a pretrained-ViTMAE decoder study (`scripts/vitmae.py`, `scripts/train_mae.py`).
 
 ## Setup
 
@@ -54,11 +54,14 @@ Same layout/NDJSON format as `data/cropped/` (128×128 masked grayscale crops, o
 - `scripts/evaluate.py` — `score`/`scores`/`auroc`/`evaluate`/`get_device` (shared with train.py) plus a CLI to evaluate a saved checkpoint: test AUROC (normal vs `Defective`) and catch/false-alarm rates at the 95th-percentile val threshold for mean error and peak (max of 9×9-blurred error map). `uv run scripts/evaluate.py <ckpt> [--z --base --norm --act]` — flags must match how the checkpoint was trained.
 - `configs/best.json` — best sweep config so far (run `0rfyew3h`); `scripts/evaluate.py --config configs/best.json` reads it. Weights: `checkpoints/best.pt` (gitignored).
 - `scripts/sweep.py` — wandb Bayesian sweep (entity `neelawsare-worcester-polytechnic-institute`, project `golf-ball-defect-detection`) minimizing masked val MSE over latent, base, norm, act, loss (mse/l1), lr, weight_decay, batch_size, augment (epochs fixed 40; Hyperband early stop). `uv run scripts/sweep.py [-n 30] [--sweep <id>] [--smoke]`; `--sweep` joins an existing sweep (e.g. from another machine). Each run saves its best weights to `checkpoints/sweep/<run_id>.pt`. Gotchas: wandb's agent stops early-terminated runs by raising a bare `Exception` in the run's thread — `train()` catches that so they show as finished, not failed; val MSE rewards reconstruction, not defect detection, so check top runs with `evaluate.py`.
+- `scripts/vitmae.py` — pretrained ViTMAE-Large (Meta MAE port, no timm; `Block` keeps timm param names so the checkpoint loads strictly) with a frozen encoder and decoders `vit` (original, bidirectional), `causal` (prefix-causal: visible tokens first, masked in raster order) and `upconv`. `build(decoder, depth, init)` reads the memory-mapped checkpoint `checkpoints/mae_visualize_vit_large.pth` (auto-downloaded, gitignored) and builds only the requested model; `load_trained(path)` = pretrained encoder + a saved decoder. `GolfMAE.forward(x)` returns a full `[N,1,128,128]` reconstruction from 4 fixed complementary masks (never mask ratio 0, which copies defects through), so `evaluate.scores` works on it unchanged. `uv run scripts/vitmae.py` runs a self-check on the default device. Bf16 autocast on CUDA only; MPS/CPU run fp32.
+- `scripts/train_mae.py` — trains one decoder (`--decoder vit|causal|upconv --depth --init pretrained|random --eval-mask keep|hide`, `--zero-shot` to only evaluate) → `checkpoints/mae_<decoder>_d<depth>_<init>.pt` (decoder + config), then `evaluate`. `evaluate.py <ckpt> --mae` re-scores it. `scripts/preview_mae.py` saves a reconstruction grid.
+- `evaluate.scores` returns 4 scores (`NAMES`: MSE mean/peak, SSIM mean/peak via `ssim_map`); `train.py` uses index 0. Caveat: even an untrained AE gets about 0.99 SSIM-peak AUROC on `Defective`, so SSIM numbers need that floor for comparison.
 - `scripts/preview_defects.py` — saves a grid of normal test balls over their `Defective` versions. `uv run scripts/preview_defects.py [--n 8] [--out defects_preview.png]`.
 - `scripts/preview_image.py` — draws boxes on one image. `uv run scripts/preview_image.py data/raw/<file>.ndjson [index|name-substring] [--save out.png]`; random image if no selector. Prefers the local file, falls back to the URL.
 
 ## Conventions
 
 - `README.md` documents datasets and team; update it when adding data.
-- `wandb/`, `checkpoints/` and `defects_preview.png` are gitignored; never delete `wandb/` mid-sweep (local run logs).
+- `wandb/`, `checkpoints/`, `defects_preview.png` and `mae_preview.png` are gitignored; never delete `wandb/` mid-sweep (local run logs).
 - Git: work happens on per-person branches (e.g. `matthew-montero`); `main` is the PR target.
