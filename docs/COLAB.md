@@ -134,7 +134,8 @@ Trained decoders are in Drive under `MyDrive/cs541/checkpoints/mae_*.pt`. Re-sco
 `!uv run scripts/evaluate.py checkpoints/<file>.pt --mae [--eval-mask hide]`.
 
 Keep in mind that even an untrained model gets about 0.99 SSIM-peak AUROC on the synthetic defects
-(see the README), so treat the SSIM numbers relative to that floor.
+(see the README), so treat the SSIM numbers relative to that floor. [`VITMAE_RESULTS.md`](VITMAE_RESULTS.md)
+explains each metric and records the results and observations from the 40- and 100-epoch grids.
 
 ## 10. More experiments (e.g. longer training)
 

@@ -118,6 +118,59 @@ Every run logs to the team wandb project (group `vitmae-grid`). To run the full 
 
 Saved decoders are `checkpoints/mae_<decoder>_d<depth>_<init>.pt` (decoder weights + config, about 0.1 GB). Runs on CUDA (bf16), MPS and CPU. On an M2 MacBook Air (16 GB): about 1.3 s per batch of 32, about 100 s per epoch, about 5 GB of device memory.
 
+### Results
+
+Test results on the heavy synthetic defects: 241 normal test balls vs. the same balls with
+`Defective` damage. Thresholds are the 95th percentile of val scores (normal only), the encoder is
+frozen, eval mask `keep`, one run each (seed 0). Each cell is **AUROC · defects caught / normals flagged**.
+"Epochs (best)" is where early stopping ended training, with the best val epoch in brackets.
+
+Zero-shot (decoder not trained, so the epoch budget doesn't apply):
+
+| run | params | mse mean | mse peak | ssim mean | ssim peak |
+|---|---|---|---|---|---|
+| 0 vit zero-shot | 26.1M | 0.979 · 72% / <1% | 0.951 · 64% / 5% | 0.925 · 10% / <1% | 0.953 · 83% / 5% |
+| 0c causal zero-shot | 26.1M | 0.944 · 71% / 3% | 0.886 · 42% / 4% | 0.952 · 31% / <1% | 0.895 · 9% / 4% |
+
+40 epochs, patience 5:
+
+| run | params | epochs (best) | mse mean | mse peak | ssim mean | ssim peak |
+|---|---|---|---|---|---|---|
+| 1 vit d8 pretrained | 26.1M | 32 (27) | 0.988 · 83% / <1% | 0.974 · 79% / 4% | 0.952 · 29% / <1% | 0.969 · 89% / 6% |
+| 2 vit d8 random | 26.1M | 40 (40) | 0.983 · 83% / 2% | 0.963 · 81% / 5% | 0.917 · 24% / 1% | 0.840 · 7% / 4% |
+| 3a vit d1 pretrained | 4.1M | 40 (40) | 0.987 · 87% / 2% | 0.962 · 76% / 5% | 0.942 · 33% / <1% | 0.955 · 89% / 7% |
+| 3b vit d2 pretrained | 7.2M | 37 (32) | 0.987 · 85% / 1% | 0.966 · 73% / 4% | 0.941 · 29% / <1% | 0.963 · 90% / 7% |
+| 3c vit d4 pretrained | 13.5M | 40 (38) | 0.987 · 83% / <1% | 0.970 · 71% / 4% | 0.943 · 28% / <1% | 0.969 · 89% / 4% |
+| 4 causal d8 pretrained | 26.1M | 23 (18) | 0.987 · 82% / <1% | 0.969 · 79% / 4% | 0.947 · 24% / <1% | 0.973 · 89% / 4% |
+| 5 causal d8 random | 26.1M | 40 (39) | 0.984 · 86% / 2% | 0.964 · 78% / 5% | 0.918 · 24% / <1% | 0.835 · 5% / 4% |
+| 6 upconv | 12.8M | 39 (34) | 0.986 · 87% / 2% | 0.966 · 68% / 3% | 0.930 · 25% / <1% | 0.942 · 87% / 6% |
+
+100 epochs, patience 10 (`--tag ep100`):
+
+| run | params | epochs (best) | mse mean | mse peak | ssim mean | ssim peak |
+|---|---|---|---|---|---|---|
+| 1 vit d8 pretrained | 26.1M | 53 (43) | 0.989 · 84% / <1% | 0.978 · 79% / 4% | 0.952 · 27% / <1% | 0.967 · 90% / 4% |
+| 2 vit d8 random | 26.1M | 100 (96) | 0.989 · 90% / 2% | 0.974 · 79% / 4% | 0.930 · 27% / <1% | 0.935 · 17% / 3% |
+| 3a vit d1 pretrained | 4.1M | 100 (97) | 0.987 · 86% / 1% | 0.968 · 79% / 4% | 0.943 · 34% / <1% | 0.966 · 89% / 5% |
+| 3b vit d2 pretrained | 7.2M | 100 (97) | 0.988 · 85% / 1% | 0.969 · 73% / 3% | 0.944 · 29% / <1% | 0.975 · 91% / 5% |
+| 3c vit d4 pretrained | 13.5M | 66 (56) | 0.989 · 84% / 1% | 0.976 · 74% / 3% | 0.946 · 27% / <1% | 0.963 · 90% / 4% |
+| 4 causal d8 pretrained | 26.1M | 94 (84) | 0.989 · 85% / <1% | 0.978 · 80% / 4% | 0.953 · 29% / <1% | 0.978 · 90% / 2% |
+| 5 causal d8 random | 26.1M | 100 (99) | 0.987 · 86% / 1% | 0.969 · 72% / 2% | 0.927 · 24% / <1% | 0.940 · 31% / 3% |
+| 6 upconv | 12.8M | 66 (56) | 0.987 · 87% / 1% | 0.969 · 76% / 3% | 0.933 · 25% / <1% | 0.947 · 90% / 7% |
+
+Takeaways:
+- **Too close to call.** Every trained decoder scores 0.983–0.989 MSE-mean AUROC, and with one seed
+  and 241 test balls, gaps of about 0.005 are noise. The tuned conv AE (`best.pt`, above) gets
+  0.983 / 0.978, so on these defects ViTMAE barely improves on it.
+- **Pretrained decoder weights matter mainly for SSIM peak.** The random-init transformers catch only
+  5–31% there, vs about 90% for the pretrained ones.
+- **Thresholds don't transfer for the mean scores.** They flag far fewer than 5% of normal test balls,
+  so they also miss defects.
+
+Metric definitions, full tables (including thresholds and training curves) and the complete
+observations are in [`docs/VITMAE_RESULTS.md`](docs/VITMAE_RESULTS.md). Regenerate the numbers from
+wandb with `uv run scripts/grid_results.py [--field caught|flagged|threshold]`.
+
 **Caveat:** the heavy synthetic defects are easy for SSIM peak. An *untrained*, randomly initialized conv AE already gets 0.987 SSIM-peak AUROC, because flat black chunks have no local variance. Compare SSIM numbers against that floor, or against subtler defects.
 
 ## Setup
