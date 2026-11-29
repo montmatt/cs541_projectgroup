@@ -234,3 +234,11 @@ uv run scripts/grid_results.py [--field caught|flagged|threshold]          # tab
 
 Runs are in the team wandb project `golf-ball-defect-detection`, group `vitmae-grid`. The ep100 runs
 have the `ep100` tag and a `-ep100` suffix.
+
+The trained decoders behind every row (all 16 files, 40 and 100 epochs) are in the team's Hugging Face org:
+[`golf-ball-defect-detection/golf-vitmae-decoders`](https://huggingface.co/golf-ball-defect-detection/golf-vitmae-decoders). Re-score any of them without retraining:
+
+```bash
+uv run scripts/hf_checkpoints.py pull --pattern "mae_causal_d8_pretrained_ep100.pt"
+uv run scripts/evaluate.py checkpoints/mae_causal_d8_pretrained_ep100.pt --mae
+```

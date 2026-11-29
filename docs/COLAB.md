@@ -130,7 +130,10 @@ scores per run, and a training table showing which runs were still improving whe
 !uv run scripts/grid_results.py                 # AUROC; --field caught|flagged|threshold, --out results.md
 ```
 
-Trained decoders are in Drive under `MyDrive/cs541/checkpoints/mae_*.pt`. Re-score one with
+Trained decoders are saved to Drive under `MyDrive/cs541/checkpoints/mae_*.pt`, Colab's working copy.
+The grid's decoders are also published in the team's Hugging Face org
+([`golf-ball-defect-detection/golf-vitmae-decoders`](https://huggingface.co/golf-ball-defect-detection/golf-vitmae-decoders)), the place to get them outside Colab;
+upload new ones as described in section 11. Re-score one with
 `!uv run scripts/evaluate.py checkpoints/<file>.pt --mae [--eval-mask hide]`.
 
 Keep in mind that even an untrained model gets about 0.99 SSIM-peak AUROC on the synthetic defects
@@ -151,3 +154,18 @@ Resume works the same way after a disconnect (rerun the same command). Finished 
 `checkpoints/grid_done_ep100.txt`, separate from the first grid's file. Tagged runs stay in group
 `vitmae-grid`, so `grid_results.py` lists them alongside the originals for comparison. Use a new tag
 for each new setting.
+
+## 11. Save checkpoints to Hugging Face (optional)
+
+Uploading doesn't need Colab. The checkpoints are already on Drive, so the usual way is to push from
+your own machine through Google Drive for desktop (see "Sharing checkpoints on Hugging Face" in the
+README). To push from the notebook instead, add a write token to Colab Secrets as `HF_TOKEN` (same steps
+as the README), then:
+
+```python
+import os
+from google.colab import userdata
+os.environ["HF_TOKEN"] = userdata.get("HF_TOKEN")
+!uv run scripts/hf_checkpoints.py push --dry-run   # checkpoints/ here is the Drive folder
+!uv run scripts/hf_checkpoints.py push
+```

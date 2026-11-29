@@ -106,17 +106,51 @@ uv run scripts/train_mae.py --decoder vit --zero-shot     # original decoder, no
 uv run scripts/train_mae.py --decoder vit --init pretrained [--depth 4]
 uv run scripts/train_mae.py --decoder causal --init random
 uv run scripts/train_mae.py --decoder upconv
+uv run scripts/hf_checkpoints.py pull                    # trained decoders from Hugging Face -> checkpoints/
 uv run scripts/evaluate.py checkpoints/mae_vit_d8_pretrained.pt --mae
 uv run scripts/preview_mae.py [--ckpt <decoder ckpt>]     # grid: balls / recon / defective / recon
 uv run scripts/run_grid.py [--dry-run] [--only 1 4]       # the whole experiment grid, resumable
 uv run scripts/run_grid.py --tag ep100 --only 2 -- --epochs 100   # rerun rows with other settings
 uv run scripts/grid_results.py [--field caught]           # markdown results tables from wandb
+uv run scripts/hf_checkpoints.py push [--dir D] [--dry-run]   # upload decoders to Hugging Face
+uv run scripts/hf_checkpoints.py pull [--pattern "*_ep100.pt"]   # download trained decoders
 ```
 
-Every run logs to the team wandb project (group `vitmae-grid`). To run the full grid on Google Colab
-(Drive-backed checkpoints, wandb via Colab Secrets), follow [`docs/COLAB.md`](docs/COLAB.md).
+### Sharing checkpoints on Hugging Face
 
-Saved decoders are `checkpoints/mae_<decoder>_d<depth>_<init>.pt` (decoder weights + config, about 0.1 GB). Runs on CUDA (bf16), MPS and CPU. On an M2 MacBook Air (16 GB): about 1.3 s per batch of 32, about 100 s per epoch, about 5 GB of device memory.
+Trained decoders are shared in the team's Hugging Face org, in the private model repo
+[`golf-ball-defect-detection/golf-vitmae-decoders`](https://huggingface.co/golf-ball-defect-detection/golf-vitmae-decoders)
+(16 files, about 1.2 GB). The pretrained `mae_visualize_vit_large.pth` is never uploaded: it's Meta's,
+and the code downloads it on its own. Everything runs locally; no Colab needed.
+
+1. Get invited to the `golf-ball-defect-detection` org with the **write** role (to download only,
+   read is enough).
+2. Create a token at https://huggingface.co/settings/tokens (**Fine-grained**, with write access to
+   the org's repos), then run `uv run hf auth login` once and paste it.
+3. Upload. `--dir` is the folder to push from. With [Google Drive for desktop](https://www.google.com/drive/download/),
+   that's the Drive folder the Colab runs saved to (files download on demand, then upload):
+
+```bash
+D="$HOME/Library/CloudStorage/GoogleDrive-<you>/My Drive/cs541/checkpoints"   # macOS path
+uv run scripts/hf_checkpoints.py push --dir "$D" --dry-run   # list what would be uploaded
+uv run scripts/hf_checkpoints.py push --dir "$D"             # creates the repo on first use
+```
+
+Pushing again uploads only new or changed files. Without `--dir`, it uses `checkpoints/`. To download
+(`pull` saves into `checkpoints/`, where `evaluate.py --mae` looks):
+
+```bash
+uv run scripts/hf_checkpoints.py pull --pattern "mae_vit_d8_pretrained_ep100.pt"
+uv run scripts/evaluate.py checkpoints/mae_vit_d8_pretrained_ep100.pt --mae
+```
+
+Teammates can share their own model family in a separate repo of the same org, e.g.
+`push --repo golf-conv-ae --pattern "best.pt"`.
+
+Every run logs to the team wandb project (group `vitmae-grid`). To run the full grid on Google Colab
+(Drive-backed checkpoints while training, wandb via Colab Secrets), follow [`docs/COLAB.md`](docs/COLAB.md).
+
+Saved decoders are `checkpoints/mae_<decoder>_d<depth>_<init>[_<tag>].pt` (decoder weights + config, about 0.1 GB). The trained grid decoders are published at [`golf-ball-defect-detection/golf-vitmae-decoders`](https://huggingface.co/golf-ball-defect-detection/golf-vitmae-decoders) on Hugging Face (see below). Runs on CUDA (bf16), MPS and CPU. On an M2 MacBook Air (16 GB): about 1.3 s per batch of 32, about 100 s per epoch, about 5 GB of device memory.
 
 ### Results
 

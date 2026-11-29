@@ -4,6 +4,8 @@ then evaluate normal vs synthetic-defect test balls with MSE and SSIM scores.
 Loss: MSE in ImageNet-normalized pixel space over masked patches ∩ ball pixels (MAE's loss, minus
 the background). Early stopping on the same loss over val with fixed masks. The best decoder is
 saved to checkpoints/mae_<decoder>_d<depth>_<init>[_<tag>].pt (decoder weights + config only).
+The trained grid decoders are on Hugging Face (golf-ball-defect-detection/golf-vitmae-decoders):
+`uv run scripts/hf_checkpoints.py pull` downloads them into checkpoints/.
 
 Every run logs to the team wandb (entity/project from sweep.py, group "vitmae-grid"): per-epoch
 losses, then all evaluation metrics and a reconstruction grid in the run summary.
