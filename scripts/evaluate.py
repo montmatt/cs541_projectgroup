@@ -92,6 +92,8 @@ if __name__ == "__main__":
     p.add_argument("--act", default="relu", choices=["relu", "leaky"])
     p.add_argument("--config", help="JSON with z/base/norm/act (e.g. configs/best.json); overrides those flags")
     a = p.parse_args()
+    if a.eval_mask and not a.mae:
+        p.error("--eval-mask needs --mae")
     if a.config:
         c = json.load(open(a.config))
         a.z, a.base, a.norm, a.act = c["z"], c["base"], c["norm"], c["act"]

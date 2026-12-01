@@ -39,6 +39,8 @@ def main():
         if r.job_type != "train":
             continue
         h = [x for x in r.scan_history(keys=["epoch", "val_loss"]) if x.get("val_loss") is not None]
+        if not h:  # no per-epoch history (older or partial run)
+            continue
         best = min(h, key=lambda x: x["val_loss"])
         improving = "yes" if best["epoch"] > h[-1]["epoch"] - 5 else "no"
         lines.append(f"| {r.name} | {h[-1]['epoch']} | {best['epoch']} | {best['val_loss']:.4f} | {improving} |")

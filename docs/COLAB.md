@@ -52,7 +52,7 @@ matches the project (≥3.12) and installs the CUDA build of PyTorch from PyPI i
 a minute or two; Colab's own Python packages aren't used.
 
 ```python
-!pip install -q uv
+!pip install -q uv   # only bootstraps uv itself; the project's packages go through uv
 !uv sync
 ```
 
@@ -87,7 +87,8 @@ decoder type. Multiply the time by 66 (batches per epoch) for a rough epoch time
 ## 7. Smoke test the grid (optional, about 3 minutes)
 
 Runs two rows end to end (one zero-shot, one trained for a single epoch) without logging to wandb.
-Smoke runs aren't recorded as done.
+Smoke runs (untagged, with extra args) save to `_smoke` checkpoints, so they never overwrite the grid's,
+and aren't recorded as done.
 
 ```python
 !uv run scripts/run_grid.py --only 0 3a -- --epochs 1 --no-wandb

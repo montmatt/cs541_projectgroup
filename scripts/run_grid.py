@@ -13,7 +13,8 @@ Extra args after -- go to every run, e.g. `-- --epochs 1 --no-wandb` for a quick
 
 --tag reruns rows with other settings without touching the first grid: checkpoints get a _<tag>
 suffix, run names a -<tag> suffix (plus a wandb tag), and resume uses checkpoints/grid_done_<tag>.txt.
-Tagged runs count as done even with extra args (untagged runs with extra args never do):
+Tagged runs count as done even with extra args; untagged runs with extra args are smoke tests
+(tag "smoke": own checkpoints, never counted as done):
 uv run scripts/run_grid.py --tag ep100 --only 2 5 6 3a -- --epochs 100 --patience 10
 """
 import argparse
@@ -50,8 +51,10 @@ def main():
     extra = a.extra[1:] if a.extra[:1] == ["--"] else a.extra
     if a.only and (bad := set(a.only) - {r for r, _, _ in GRID}):
         p.error(f"unknown rows: {sorted(bad)}")
-    tag_args, suffix = (["--tag", a.tag], f"-{a.tag}") if a.tag else ([], "")
-    done_file = ROOT / "checkpoints" / (f"grid_done_{a.tag}.txt" if a.tag else "grid_done.txt")
+    # untagged runs with extra args (smoke tests) get their own checkpoints so they never overwrite the grid's
+    tag = a.tag or ("smoke" if extra else None)
+    tag_args, suffix = (["--tag", tag], f"-{tag}") if tag else ([], "")
+    done_file = ROOT / "checkpoints" / (f"grid_done_{tag}.txt" if tag else "grid_done.txt")
 
     done = set(done_file.read_text().split()) if done_file.exists() else set()
     rows = [g for g in GRID if not a.only or g[0] in a.only]

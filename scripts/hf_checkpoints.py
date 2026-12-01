@@ -76,7 +76,8 @@ def main():
     if a.command == "push":
         if not a.dir.is_dir():
             p.error(f"not a folder: {a.dir}")
-        files = sorted(f for f in a.dir.iterdir() if f.is_file() and fnmatch.fnmatch(f.name, a.pattern))
+        files = sorted(f for f in a.dir.iterdir() if f.is_file() and fnmatch.fnmatch(f.name, a.pattern)
+                       and f.name != "mae_visualize_vit_large.pth")  # Meta's CC-BY-NC weights, never shared
         if not files:
             p.error(f"no files matching {a.pattern!r} in {a.dir}")
         for f in files:
@@ -87,8 +88,8 @@ def main():
         url = api.create_repo(repo_id, private=not a.public, exist_ok=True)
         if a.repo == REPO and not api.file_exists(repo_id, "README.md"):  # model card, first push only
             push_card(api, repo_id)
-        # one commit; files already in the repo with the same content are skipped
-        api.upload_folder(repo_id=repo_id, folder_path=a.dir, allow_patterns=a.pattern,
+        # one commit of exactly the files listed above (not subfolders); unchanged files are skipped
+        api.upload_folder(repo_id=repo_id, folder_path=a.dir, allow_patterns=[f.name for f in files],
                           commit_message=f"Upload {a.pattern}")
         print(f"done: {url}")
 

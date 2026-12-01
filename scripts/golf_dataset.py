@@ -44,7 +44,7 @@ def golf_balls(split, augment=False):
     return ConcatDataset([GolfBalls(n, split, augment) for n in NAMES])
 
 
-def add_defect(img, mask, rng=random):
+def add_defect(img, mask, rng=random, gen=None):
     """Paint 3-6 heavy synthetic damage marks inside the ball: scratches, jagged cracks, gouges,
     noisy scuff patches and large broken-off chunks (dark or bright).
     ponytail: stand-in for real damaged balls; swap in real defect photos when the team has them."""
@@ -69,7 +69,7 @@ def add_defect(img, mask, rng=random):
             d.ellipse([x - r, y - r, x + r, y + r], fill=255)
         m = torch.from_numpy(np.asarray(canvas, dtype="float32") / 255)[None] * mask
         if kind == "scuff":  # grey, grainy patch
-            fill = (0.5 + 0.25 * torch.randn(img.shape, generator=None)).clamp(0, 1)
+            fill = (0.5 + 0.25 * torch.randn(img.shape, generator=gen)).clamp(0, 1)
         else:
             fill = rng.choice([0.05, 0.95]) if kind != "chunk" else 0.0  # broken-off chunk is a hole
         img = img * (1 - m) + fill * m
@@ -85,7 +85,7 @@ class Defective(Dataset):
         return len(self.ds)
 
     def __getitem__(self, i):
-        return add_defect(*self.ds[i], random.Random(i))
+        return add_defect(*self.ds[i], random.Random(i), torch.Generator().manual_seed(i))
 
 
 def loader(split, batch_size=64, **kw):
