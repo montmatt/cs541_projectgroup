@@ -105,6 +105,22 @@ lower-triangular block over the masked tokens. The real model has the same shape
 
 The bidirectional decoder would have a ✓ in every cell.
 
+### Layer by layer
+
+"Earlier" applies only among masked tokens. Every masked token sees the whole prefix, wherever those
+visible patches sit in the image.
+
+- **Block 1 input:** all masked tokens are blank (`mask_token` plus position).
+- **After block 1:** p0 has gathered information from `cls`, p4 and p1. p5 attended to p0, p2 and
+  p3 too, but they were still blank, so they added little beyond their positions.
+- **After block 2:** p0 now holds a block-1 state, so when p5 attends to it, it reads processed
+  visible-patch information. Each block carries this one step further forward.
+- **Never backward:** the mask is the same in every block, so p0 never receives anything from p2, p3
+  or p5, and the prefix never receives anything from a masked token.
+
+Every state still traces back to the visible patches. Earlier masked tokens pass along processed
+versions of that information, never new pixels.
+
 ## What it does and doesn't mean
 
 - **Visible tokens are never affected by masked tokens.** In the bidirectional decoder, visible
