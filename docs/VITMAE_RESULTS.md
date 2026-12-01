@@ -9,6 +9,8 @@ commands and the model description, see the ViTMAE section of the [README](../RE
 ## Setup
 
 **Model.** The encoder is Meta's MAE ViT-L/16 (`mae_visualize_vit_large.pth`), frozen in every run.
+MAE is from He, Chen, Xie, Li, Dollár and Girshick, *Masked Autoencoders Are Scalable Vision Learners*,
+CVPR 2022 ([arXiv:2111.06377](https://arxiv.org/abs/2111.06377)).
 Only the decoder trains. Images (128×128 grayscale crops) are upsampled to 224×224, repeated to 3
 channels and ImageNet-normalized. The model sees 25% of the patches and predicts the other 75%.
 

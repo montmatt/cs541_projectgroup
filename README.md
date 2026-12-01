@@ -92,6 +92,8 @@ Test result on the heavy synthetic defects: mean-error AUROC 0.983 (about 84% of
 
 ## Pretrained ViTMAE + new decoders
 
+Built on **MAE**: Kaiming He, Xinlei Chen, Saining Xie, Yanghao Li, Piotr Dollár and Ross Girshick, *Masked Autoencoders Are Scalable Vision Learners*, CVPR 2022, pp. 16000–16009 ([arXiv:2111.06377](https://arxiv.org/abs/2111.06377)). MAE pretrains a ViT by hiding 75% of the image patches; the encoder sees only the visible patches, and a lightweight decoder reconstructs the hidden ones from the encoder's tokens plus mask tokens.
+
 [`scripts/vitmae.py`](scripts/vitmae.py) ports Meta's [MAE](https://github.com/facebookresearch/mae) (CC-BY-NC 4.0) without timm and loads the official **ViT-Large** checkpoint `mae_visualize_vit_large.pth` (encoder + pixel decoder; downloaded to `checkpoints/` on first use, 1.3 GB). The encoder stays frozen; only a decoder is trained. Crops are upsampled to 224×224, repeated to 3 channels and ImageNet-normalized. Decoders:
 
 - `vit`: the original bidirectional transformer decoder (8 blocks), pretrained or random, any depth (pretrained uses the first *d* blocks)
