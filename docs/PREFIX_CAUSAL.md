@@ -30,6 +30,24 @@ The sequence is rearranged in `TransformerDecoder.forward`:
   ←────────── prefix: 1 + keep ──────────→ ←──────── L − keep ────────→
 ```
 
+built by:
+
+```python
+order = torch.cat([ids_shuffle[:, :keep], ids_shuffle[:, keep:].sort(1).values], 1)
+```
+
+- **Visible tokens are not sorted.** They keep the order the encoder received them in. In training
+  `ids_shuffle` is a random permutation, so that order is random. In evaluation it's the order of the
+  fixed `groups` chunk (a seeded `randperm`), also unsorted. This has no effect: the prefix tokens all
+  attend to each other fully, and each carries its own grid position embedding.
+- **Masked tokens are sorted** into raster order (`.sort(1)`). This is the only part where order
+  matters, because under the causal rule each masked token sees only the ones before it.
+
+Compare the bidirectional `vit` decoder: `[cls | all 196 patches in raster order]`, unshuffled with
+`ids_shuffle.argsort(1)`, so visible and mask tokens are mixed as they sit in the image. With full
+attention and position embeddings, order has no effect there either. Raster order just matches Meta's
+`forward_decoder`.
+
 Because the sequence is no longer in raster order, each token gets the position embedding of **its own
 grid cell** (`gather(pos, 1, order)`). So the model still knows where every patch sits in the image.
 After the last block, the predictions are scattered back to raster order (`scatter_(1, order, x)`).
@@ -103,6 +121,34 @@ The bidirectional decoder would have a ✓ in every cell.
 - **Raster order is a choice.** Masked tokens are sorted by grid index (row by row), so a masked patch
   can attend to the masked patches above it and to its left, but not below or right.
 
+## So how is it different from the original decoder?
+
+In terms of **information**, it isn't. Both decoders build every prediction from the same 49 visible
+patches, because the mask tokens carry no pixels in either one. What differs is **which attention
+connections are allowed** while the decoder computes:
+
+- **Mask tokens don't stay empty.** A mask token is blank only at the input to the first block. After
+  one block it has gathered information from the visible tokens and become an intermediate state. In
+  the bidirectional decoder, visible tokens read those states in later blocks. The prefix-causal
+  decoder cuts that path.
+- **Sharing among masked patches is one-way.** Bidirectional: every masked patch reads every other
+  masked patch's state. Prefix-causal: only earlier ones, in raster order. This is lopsided. The first
+  masked patch (top-left) gets only the prefix and itself, while the last (bottom-right) can draw on
+  all 146 others.
+- **It's a restriction, not a new ability.** Blocking those connections is something the
+  bidirectional decoder could learn on its own (approximately, since softmax never gives exact zeros).
+  So the prefix-causal decoder can't compute anything the bidirectional one couldn't. It's a constraint,
+  and whether that constraint helps is an empirical question.
+
+The results fit this picture. Row 4 (prefix-causal) and row 1 (bidirectional) are tied on MSE and
+nearly tied on SSIM peak. A fair way to describe the prefix-causal decoder is as an **ablation of the
+attention pattern**, not a different reconstruction method, and on this data the attention pattern
+doesn't matter.
+
+Telling the two apart would need real content in the causal part, as in AIM (below). For example,
+earlier predicted patches could be fed back in autoregressively. That's a different and more expensive
+decoder, and it's not implemented.
+
 ## Why the zero-shot causal row is worse
 
 Row 0c loads the pretrained bidirectional decoder weights and runs them under this mask without
@@ -110,3 +156,27 @@ training. Those weights were learned with full attention, so blocking most of th
 gives inputs they never saw during pretraining. That's why its scores are worse than the bidirectional
 zero-shot row (row 0). After finetuning (row 4) the decoder adapts, and it ends up tied with the
 bidirectional decoder (observation 5 in `VITMAE_RESULTS.md`).
+
+## Where the idea comes from
+
+The mask is the **prefix LM** pattern from language modeling: full attention over the input
+(the prefix) and causal attention over the rest. AIM brought it to image patches:
+
+> Alaaeldin El-Nouby et al. *Scalable Pre-training of Large Autoregressive Image Models.* ICML 2024
+> (PMLR 235). [arXiv:2401.08541](https://arxiv.org/abs/2401.08541)
+
+AIM pretrains a vision transformer to predict image patches autoregressively. Instead of fully causal
+attention, it uses prefix attention borrowed from T5 (Raffel et al., JMLR 2020): the prefix patches
+attend to each other bidirectionally and aren't predicted, and the patches after them are causal.
+
+**How ours differs:**
+
+- **What the causal tokens contain.** In AIM, each token after the prefix is a *real* image patch, so
+  a later prediction reads the actual pixels of earlier patches. Ours are empty `mask_token`s (a
+  learned vector plus a position), so the causal part passes no pixel information forward. Only the
+  visible prefix carries image content.
+- **What it's for.** AIM trains an *encoder* with an autoregressive objective. We keep MAE's frozen
+  encoder and masked-patch objective, and use the mask only inside the decoder, to restrict how masked
+  positions share computation.
+- **Output.** AIM predicts the next patch from the ones before it. We predict all 147 masked patches at
+  once from 49 random visible ones, in one forward pass.
