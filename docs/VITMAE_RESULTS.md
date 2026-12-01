@@ -212,6 +212,29 @@ chunks than about anomaly detection.
 masks, the model and the defects (apart from the scuff grain, see caveats) are fixed, so differences
 between trained rows come from training, not from evaluation randomness.
 
+## Ablation not run: ViTMAE-L from scratch
+
+The cleanest test of pretraining would train the same model, encoder and decoder, from random init on
+our data alone. We didn't run it, because our dataset is far too small for that architecture:
+
+- The model has about **330M parameters** (encoder 303M, decoder 26M), and we have **2,088 training
+  balls**. MAE pretrains this encoder on ImageNet (1.28M images) for hundreds of epochs, and ViTs lack
+  the local-structure bias that lets CNNs learn from small datasets.
+- A poor result would be uninformative. It couldn't separate "no pretraining" from "far too big for the
+  data", so it wouldn't tell us what pretraining contributes.
+
+Rows 2 and 5 are a partial version: random decoder, but still the pretrained encoder.
+
+**What these experiments show instead is transfer to a new domain.** The encoder learned from
+ImageNet, never saw a golf ball and stays frozen in every run. It still works here:
+
+- Zero-shot, with no training at all, it reaches 0.979 MSE-mean AUROC (row 0).
+- Training only the decoder brings it to 0.983–0.989.
+- That matches the conv AE trained entirely on our data (0.983, observation 1).
+
+So pretrained ImageNet features carry over to golf ball crops well enough to equal a domain-specific
+model, without training the encoder. On these synthetic defects they don't clearly beat it.
+
 ## Caveats
 
 - **Synthetic defects only.** They're heavy and easy to see (observations 1 and 6). Real damage is
