@@ -8,14 +8,17 @@ Reconstruction follows GolfMAE.forward on dan-vitmae-decoders: 4 fixed complemen
 predicted only while hidden (a visible patch would just copy the defect through), predictions averaged.
 """
 import argparse
+import random
 from functools import partial
 
+import numpy as np
 import torch
 import torch.nn as nn
 import torch.nn.functional as F
+from PIL import Image, ImageDraw
 from torch.utils.data import DataLoader
 
-from evaluate import evaluate, get_device
+from evaluate import NAMES, auroc, evaluate, get_device, scores
 from golf_dataset import Defective, golf_balls
 from models_mae import MaskedAutoencoderViT
 
@@ -111,6 +114,77 @@ class Frozen(torch.utils.data.Dataset):
             return self.ds[i]
 
 
+def add_sized_defect(img, mask, rng, size):
+    """golfball/dataset.py add_defect from basic-autoencoder, kept as-is so results match plot_sizes.py there:
+    size scales every mark (5 = about the original heavy damage). Known quirk: sc() clamps negative crack
+    steps to +1, so cracks only run down and to the right, even at size 5."""
+    shape, scale = img.shape[1:], size / 5
+    sc = lambda v: max(1, round(v * scale))
+    ys, xs = mask[0].nonzero(as_tuple=True)
+    pt = lambda: (xs[(k := rng.randrange(len(xs)))].item(), ys[k].item())
+    for _ in range(rng.randint(3, 6)):
+        canvas = Image.new("L", shape)
+        d = ImageDraw.Draw(canvas)
+        kind = rng.choice(["scratch", "crack", "gouge", "scuff", "chunk"])
+        if kind == "scratch":
+            d.line([pt(), pt()], fill=255, width=sc(rng.randint(3, 6)))
+        elif kind == "crack":
+            x, y = pt()
+            for _ in range(rng.randint(6, 10)):
+                nx, ny = x + sc(rng.randint(-14, 14)), y + sc(rng.randint(-14, 14))
+                d.line([(x, y), (nx, ny)], fill=255, width=sc(rng.randint(2, 4)))
+                x, y = nx, ny
+        else:
+            x, y = pt()
+            r = sc({"gouge": rng.randint(8, 20), "scuff": rng.randint(12, 26), "chunk": rng.randint(20, 36)}[kind])
+            d.ellipse([x - r, y - r, x + r, y + r], fill=255)
+        m = torch.from_numpy(np.asarray(canvas, dtype="float32") / 255)[None] * mask
+        if kind == "scuff":
+            fill = (0.5 + 0.25 * torch.randn(img.shape)).clamp(0, 1)
+        else:
+            fill = rng.choice([0.05, 0.95]) if kind != "chunk" else 0.0
+        img = img * (1 - m) + fill * m
+    return img, mask
+
+
+class SizedDefective(torch.utils.data.Dataset):
+    """Ball i gets the same marks (same places and kinds) at every size, only scaled; scuff noise seeded."""
+
+    def __init__(self, ds, size):
+        self.ds, self.size = ds, size
+
+    def __len__(self):
+        return len(self.ds)
+
+    def __getitem__(self, i):
+        with torch.random.fork_rng(devices=[]):
+            torch.manual_seed(i)
+            return add_sized_defect(*self.ds[i], random.Random(i), self.size)
+
+
+SIZES = (1, 2, 3, 4, 5)
+
+
+def evaluate_sizes(model, dev, sizes=SIZES):
+    """Detection vs defect size. Yields one flat dict per size: defect_size, and for each MSE/SSIM score
+    by_size/<score>/{auroc, caught, defect_score, normal_score} (the last two: average over the test balls).
+    The threshold (95th percentile of normal val scores) doesn't depend on the size."""
+    val, test = golf_balls("val"), golf_balls("test")
+    sv, s0 = scores(model, val, dev), scores(model, test, dev)
+    for size in sizes:
+        s1 = scores(model, SizedDefective(test, size), dev)
+        row = {"defect_size": size}
+        for i, name in enumerate(NAMES):
+            thr = sv[i].quantile(0.95).item()
+            r = {"auroc": auroc(s0[i], s1[i]), "caught": (s1[i] > thr).float().mean().item(),
+                 "defect_score": s1[i].mean().item(), "normal_score": s0[i].mean().item()}
+            row.update({f"by_size/{name}/{k}": v for k, v in r.items()})
+        print(f"size {size}: " + "  |  ".join(
+            f"{name} AUROC {row[f'by_size/{name}/auroc']:.3f} caught {row[f'by_size/{name}/caught']:.2f}"
+            for name in NAMES), flush=True)
+        yield row
+
+
 @torch.no_grad()
 def leak_check(model, dev):
     """A hidden patch must not influence its own prediction: change it, the prediction must not move."""
@@ -132,6 +206,7 @@ if __name__ == "__main__":
     p.add_argument("--heads", type=int, nargs=2, metavar=("ENC", "DEC"), help="override the head counts")
     p.add_argument("--eval-mask", choices=["keep", "hide"], default="keep",
                    help="keep: 1/4 visible per pass, as in training; hide: 1/4 hidden")
+    p.add_argument("--sizes", action="store_true", help="also score defect sizes 1-5")
     a = p.parse_args()
     import evaluate as ev
     ev.Defective = Frozen  # evaluate() looks the name up in its own module
@@ -141,3 +216,5 @@ if __name__ == "__main__":
         model = Reconstructor(load_model(path, a.heads), a.eval_mask).to(dev).eval()
         leak_check(model, dev)
         evaluate(model, dev)
+        if a.sizes:
+            list(evaluate_sizes(model, dev))  # prints as it goes

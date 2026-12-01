@@ -1,6 +1,7 @@
 """ViT-MAE base: Meta's pretrained encoder, frozen; only the decoder is trained on normal golf balls.
 
-  - model: models_mae.mae_vit_base_patch16 (ViT-B/16, 224x224, RGB; decoder 512d x 8), unmodified
+  - model: models_mae.mae_vit_base_patch16 (ViT-B/16, 224x224, RGB; decoder 512d x 8), with
+    small compatibility edits (newer timm/numpy, non-RGB channel counts)
   - init: Meta's released encoder+decoder weights (mae_visualize_vit_base.pth);
     --random-decoder keeps the pretrained encoder but starts the decoder from random init
   - frozen: patch embed, cls token, encoder blocks and norm. Trained: decoder_* and mask_token
@@ -9,9 +10,17 @@
   - loss: MAE's masked-patch MSE, counted only on ball pixels
   - optim: AdamW(betas=(0.9, 0.95)), fixed lr, early stopping on val loss with fixed masks
 
-Saves the full model to checkpoints/vitmae-base-decoder[-random]/best.pth, for eval_vitmae.py.
+Saves the full model to checkpoints/vitmae-base-decoder[-random|-zero-shot]-e<epochs>[-<tag>]/best.pth,
+for eval_vitmae.py. The wandb run has the same name: type, then epochs (the --epochs limit; early
+stopping may end sooner, see epochs_run in the summary).
 
-uv run scripts/train_vitmae_base.py [--epochs 40] [--random-decoder]
+Logs to the team wandb (entity/project from sweep.py, group "vitmae-base"): per-epoch losses, then the
+defect scores (same scoring as eval_vitmae.py), a reconstruction grid, and MSE/SSIM results against
+defect size 1-5 (by_size/*).
+--no-wandb skips logging; WANDB_MODE=offline logs locally without uploading.
+
+uv run scripts/train_vitmae_base.py [--epochs 40] [--random-decoder] [--tag T]
+uv run scripts/train_vitmae_base.py --zero-shot     # score Meta's decoder as released, no training
 """
 import argparse
 import time
@@ -19,13 +28,16 @@ import time
 import numpy as np
 import torch
 import torch.nn.functional as F
+import wandb
 from PIL import Image
 from torch.utils.data import DataLoader
 
+import evaluate as ev
 import models_mae
 from common import ROOT
-from eval_vitmae import MEAN, STD
+from eval_vitmae import MEAN, STD, Frozen, Reconstructor, evaluate_sizes
 from golf_dataset import golf_balls, loader
+from sweep import ENTITY, PROJECT
 from train_vitmae import fixed_rng
 
 CKPT_URL = "https://dl.fbaipublicfiles.com/mae/visualize/mae_visualize_vit_base.pth"
@@ -110,12 +122,31 @@ def main():
     p.add_argument("--weight-decay", type=float, default=0.05)
     p.add_argument("--mask-ratio", type=float, default=0.75)
     p.add_argument("--random-decoder", action="store_true", help="train the decoder from random init")
-    p.add_argument("--out", help="folder under checkpoints/ (default vitmae-base-decoder[-random])")
+    p.add_argument("--zero-shot", action="store_true", help="evaluate Meta's decoder without training")
+    p.add_argument("--out", help="folder under checkpoints/ "
+                                 "(default vitmae-base-decoder[-random|-zero-shot]-e<epochs>[-<tag>])")
+    p.add_argument("--run-name", help="wandb run name (default: the output folder's name)")
+    p.add_argument("--tag", help="added to the default output folder and as a wandb tag, so a rerun "
+                                 "doesn't overwrite an earlier checkpoint")
+    p.add_argument("--entity", default=ENTITY, help="wandb account or team (default: the team's)")
+    p.add_argument("--project", default=PROJECT, help="wandb project (default: the team's)")
+    p.add_argument("--no-wandb", action="store_true")
     a = p.parse_args()
+    if a.zero_shot and a.random_decoder:
+        p.error("--zero-shot needs the pretrained decoder (not --random-decoder)")
+    if a.zero_shot:
+        a.epochs = 0
+    if not a.out:
+        a.out = "vitmae-base-decoder" + "-random" * a.random_decoder + "-zero-shot" * a.zero_shot
+        a.out += f"-e{a.epochs}" + (f"-{a.tag}" if a.tag else "")
+
+    run = wandb.init(entity=a.entity, project=a.project, group="vitmae-base", name=a.run_name or a.out,
+                     job_type="zero-shot" if a.zero_shot else "train", config=vars(a),
+                     tags=[a.tag] if a.tag else None, mode="disabled" if a.no_wandb else None)
 
     torch.manual_seed(0)
     dev = "mps" if torch.backends.mps.is_available() else "cuda" if torch.cuda.is_available() else "cpu"
-    out = ROOT / "checkpoints" / (a.out or "vitmae-base-decoder" + ("-random" if a.random_decoder else ""))
+    out = ROOT / "checkpoints" / a.out
     out.mkdir(parents=True, exist_ok=True)
 
     model = build_model(a.random_decoder).to(dev)
@@ -126,11 +157,14 @@ def main():
     print(f"device {dev}  train {len(train.dataset)}  val {len(val)}  trainable {sum(q.numel() for q in params) / 1e6:.1f}M"
           f"  frozen {sum(v.numel() for v in frozen.values()) / 1e6:.1f}M", flush=True)
 
+    run.summary.update({"decoder_params": sum(q.numel() for q in params), "device": dev})
+
     def save(epoch):
         torch.save({"model": model.state_dict(), "epoch": epoch, "args": vars(a)}, out / "best.pth")
 
-    best, stale = val_loss(model, val, dev, a.mask_ratio), 0
+    best, best_epoch, stale, epoch = val_loss(model, val, dev, a.mask_ratio), 0, 0, 0
     print(f"epoch   0  val {best:.5f}", flush=True)
+    run.log({"epoch": 0, "val_loss": best})
     save(0)
     for epoch in range(1, a.epochs + 1):
         model.train()
@@ -142,12 +176,13 @@ def main():
             loss.backward()
             opt.step()
             total, n = total + loss.item() * len(x), n + len(x)
-        v = val_loss(model, val, dev, a.mask_ratio)
-        print(f"epoch {epoch:3d}  train {total / n:.5f}  val {v:.5f}  ({time.time() - t0:.0f}s)", flush=True)
+        v, secs = val_loss(model, val, dev, a.mask_ratio), time.time() - t0
+        print(f"epoch {epoch:3d}  train {total / n:.5f}  val {v:.5f}  ({secs:.0f}s)", flush=True)
+        run.log({"epoch": epoch, "train_loss": total / n, "val_loss": v, "epoch_s": secs})
         if epoch % 10 == 0:
             save_grid(model, val, dev, a.mask_ratio, out / f"recon_e{epoch:03d}.png")
         if v < best:
-            best, stale = v, 0
+            best, best_epoch, stale = v, epoch, 0
             save(epoch)
         elif (stale := stale + 1) >= a.patience:
             print("early stop")
@@ -158,6 +193,21 @@ def main():
     assert all(torch.equal(v, now[k]) for k, v in frozen.items()), "encoder changed"
     save_grid(model, val, dev, a.mask_ratio, out / "recon_best.png")
     print(f"encoder unchanged  best val {best:.5f}  saved {(out / 'best.pth').relative_to(ROOT)}")
+
+    run.summary.update({"best_val_loss": best, "best_epoch": best_epoch, "epochs_run": epoch,
+                        "checkpoint": f"{a.out}/best.pth"})
+    ev.Defective = Frozen  # seeded scuff noise, as in eval_vitmae.py
+    recon = Reconstructor(model).to(dev).eval()
+    scores = ev.evaluate(recon, dev)
+    # run.log, not just the summary: wandb builds charts only from logged metrics
+    run.log({**scores, "reconstructions": wandb.Image(str(out / "recon_best.png"),
+                                                      caption="original / visible patches / reconstruction")})
+    # defect size (1-5) on the x-axis: one line chart per MSE/SSIM metric
+    run.define_metric("defect_size")
+    run.define_metric("by_size/*", step_metric="defect_size")
+    for row in evaluate_sizes(recon, dev):
+        run.log(row)
+    run.finish()
 
 
 if __name__ == "__main__":
