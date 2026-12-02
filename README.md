@@ -90,6 +90,125 @@ Saved in [`configs/best.json`](configs/best.json): wandb sweep `xb8exdu5`, run `
 
 Test result on the heavy synthetic defects: mean-error AUROC 0.983 (about 84% of defects caught at 2% false alarms), peak-error AUROC 0.978 (about 85% caught at 5%). Reproduce with `uv run scripts/evaluate.py checkpoints/best.pt --config configs/best.json`. `scripts/train.py` can't retrain this config yet (it lacks AdamW, the cosine schedule and most of these flags).
 
+## Pretrained ViTMAE + new decoders
+
+Built on **MAE**: Kaiming He, Xinlei Chen, Saining Xie, Yanghao Li, Piotr Dollár and Ross Girshick, *Masked Autoencoders Are Scalable Vision Learners*, CVPR 2022, pp. 16000–16009 ([arXiv:2111.06377](https://arxiv.org/abs/2111.06377)). MAE pretrains a ViT by hiding 75% of the image patches; the encoder sees only the visible patches, and a lightweight decoder reconstructs the hidden ones from the encoder's tokens plus mask tokens.
+
+[`scripts/vitmae.py`](scripts/vitmae.py) ports Meta's [MAE](https://github.com/facebookresearch/mae) (CC-BY-NC 4.0) without timm and loads the official **ViT-Large** checkpoint `mae_visualize_vit_large.pth` (encoder + pixel decoder; downloaded to `checkpoints/` on first use, 1.3 GB). The encoder stays frozen; only a decoder is trained. Crops are upsampled to 224×224, repeated to 3 channels and ImageNet-normalized. Decoders:
+
+- `vit`: the original bidirectional transformer decoder (8 blocks), pretrained or random, any depth (pretrained uses the first *d* blocks)
+- `causal`: the same blocks with **prefix-causal** attention. Visible tokens attend to each other; masked tokens, in raster order, attend to all visible tokens and earlier masked ones.
+- `upconv`: tokens on the 14×14 grid → 2 residual conv blocks → 4 transposed convs → 224×224
+
+Training loss is MAE's masked-patch MSE restricted to ball pixels. For scoring, each image is reconstructed with 4 fixed complementary masks, so every patch is predicted from context (`--eval-mask keep` keeps ¼ visible per pass, as in training; `hide` hides ¼). Reconstructions then go through `evaluate.py`, which reports **MSE and SSIM** (1 − SSIM) scores, each as a mean and a peak.
+
+```bash
+uv run scripts/vitmae.py                                  # self-check: weights, decoders, device step timing
+uv run scripts/train_mae.py --decoder vit --zero-shot     # original decoder, no training
+uv run scripts/train_mae.py --decoder vit --init pretrained [--depth 4]
+uv run scripts/train_mae.py --decoder causal --init random
+uv run scripts/train_mae.py --decoder upconv
+uv run scripts/hf_checkpoints.py pull                    # trained decoders from Hugging Face -> checkpoints/
+uv run scripts/evaluate.py checkpoints/mae_vit_d8_pretrained.pt --mae
+uv run scripts/preview_mae.py [--ckpt <decoder ckpt>]     # grid: balls / recon / defective / recon
+uv run scripts/run_grid.py [--dry-run] [--only 1 4]       # the whole experiment grid, resumable
+uv run scripts/run_grid.py --tag ep100 --only 2 -- --epochs 100   # rerun rows with other settings
+uv run scripts/grid_results.py [--field caught]           # markdown results tables from wandb
+uv run scripts/hf_checkpoints.py push [--dir D] [--dry-run]   # upload decoders to Hugging Face
+uv run scripts/hf_checkpoints.py pull [--pattern "*_ep100.pt"]   # download trained decoders
+```
+
+### Sharing checkpoints on Hugging Face
+
+Trained decoders are shared in the team's Hugging Face org, in the private model repo
+[`golf-ball-defect-detection/golf-vitmae-decoders`](https://huggingface.co/golf-ball-defect-detection/golf-vitmae-decoders)
+(16 files, about 1.2 GB). The pretrained `mae_visualize_vit_large.pth` is never uploaded: it's Meta's,
+and the code downloads it on its own. Everything runs locally; no Colab needed.
+
+1. Get invited to the `golf-ball-defect-detection` org with the **write** role (to download only,
+   read is enough).
+2. Create a token at https://huggingface.co/settings/tokens (**Fine-grained**, with write access to
+   the org's repos), then run `uv run hf auth login` once and paste it.
+3. Upload. `--dir` is the folder to push from. With [Google Drive for desktop](https://www.google.com/drive/download/),
+   that's the Drive folder the Colab runs saved to (files download on demand, then upload):
+
+```bash
+D="$HOME/Library/CloudStorage/GoogleDrive-<you>/My Drive/cs541/checkpoints"   # macOS path
+uv run scripts/hf_checkpoints.py push --dir "$D" --dry-run   # list what would be uploaded
+uv run scripts/hf_checkpoints.py push --dir "$D"             # creates the repo on first use
+```
+
+Pushing again uploads only new or changed files. Without `--dir`, it uses `checkpoints/`. To download
+(`pull` saves into `checkpoints/`, where `evaluate.py --mae` looks):
+
+```bash
+uv run scripts/hf_checkpoints.py pull --pattern "mae_vit_d8_pretrained_ep100.pt"
+uv run scripts/evaluate.py checkpoints/mae_vit_d8_pretrained_ep100.pt --mae
+```
+
+Teammates can share their own model family in a separate repo of the same org, e.g.
+`push --repo golf-conv-ae --pattern "best.pt"`.
+
+Every run logs to the team wandb project (group `vitmae-grid`). To run the full grid on Google Colab
+(Drive-backed checkpoints while training, wandb via Colab Secrets), follow [`docs/COLAB.md`](docs/COLAB.md).
+
+Saved decoders are `checkpoints/mae_<decoder>_d<depth>_<init>[_<tag>].pt` (decoder weights + config, about 0.1 GB). The trained grid decoders are published at [`golf-ball-defect-detection/golf-vitmae-decoders`](https://huggingface.co/golf-ball-defect-detection/golf-vitmae-decoders) on Hugging Face (see below). Runs on CUDA (bf16), MPS and CPU. On an M2 MacBook Air (16 GB): about 1.3 s per batch of 32, about 100 s per epoch, about 5 GB of device memory.
+
+### Results
+
+Test results on the heavy synthetic defects: 241 normal test balls vs. the same balls with
+`Defective` damage. Thresholds are the 95th percentile of val scores (normal only), the encoder is
+frozen, eval mask `keep`, one run each (seed 0). Each cell is **AUROC · defects caught / normals flagged**.
+"Epochs (best)" is where early stopping ended training, with the best val epoch in brackets.
+
+Zero-shot (decoder not trained, so the epoch budget doesn't apply):
+
+| run | params | mse mean | mse peak | ssim mean | ssim peak |
+|---|---|---|---|---|---|
+| 0 vit zero-shot | 26.1M | 0.979 · 72% / <1% | 0.951 · 64% / 5% | 0.925 · 10% / <1% | 0.953 · 83% / 5% |
+| 0c causal zero-shot | 26.1M | 0.944 · 71% / 3% | 0.886 · 42% / 4% | 0.952 · 31% / <1% | 0.895 · 9% / 4% |
+
+40 epochs, patience 5:
+
+| run | params | epochs (best) | mse mean | mse peak | ssim mean | ssim peak |
+|---|---|---|---|---|---|---|
+| 1 vit d8 pretrained | 26.1M | 32 (27) | 0.988 · 83% / <1% | 0.974 · 79% / 4% | 0.952 · 29% / <1% | 0.969 · 89% / 6% |
+| 2 vit d8 random | 26.1M | 40 (40) | 0.983 · 83% / 2% | 0.963 · 81% / 5% | 0.917 · 24% / 1% | 0.840 · 7% / 4% |
+| 3a vit d1 pretrained | 4.1M | 40 (40) | 0.987 · 87% / 2% | 0.962 · 76% / 5% | 0.942 · 33% / <1% | 0.955 · 89% / 7% |
+| 3b vit d2 pretrained | 7.2M | 37 (32) | 0.987 · 85% / 1% | 0.966 · 73% / 4% | 0.941 · 29% / <1% | 0.963 · 90% / 7% |
+| 3c vit d4 pretrained | 13.5M | 40 (38) | 0.987 · 83% / <1% | 0.970 · 71% / 4% | 0.943 · 28% / <1% | 0.969 · 89% / 4% |
+| 4 causal d8 pretrained | 26.1M | 23 (18) | 0.987 · 82% / <1% | 0.969 · 79% / 4% | 0.947 · 24% / <1% | 0.973 · 89% / 4% |
+| 5 causal d8 random | 26.1M | 40 (39) | 0.984 · 86% / 2% | 0.964 · 78% / 5% | 0.918 · 24% / <1% | 0.835 · 5% / 4% |
+| 6 upconv | 12.8M | 39 (34) | 0.986 · 87% / 2% | 0.966 · 68% / 3% | 0.930 · 25% / <1% | 0.942 · 87% / 6% |
+
+100 epochs, patience 10 (`--tag ep100`):
+
+| run | params | epochs (best) | mse mean | mse peak | ssim mean | ssim peak |
+|---|---|---|---|---|---|---|
+| 1 vit d8 pretrained | 26.1M | 53 (43) | 0.989 · 84% / <1% | 0.978 · 79% / 4% | 0.952 · 27% / <1% | 0.967 · 90% / 4% |
+| 2 vit d8 random | 26.1M | 100 (96) | 0.989 · 90% / 2% | 0.974 · 79% / 4% | 0.930 · 27% / <1% | 0.935 · 17% / 3% |
+| 3a vit d1 pretrained | 4.1M | 100 (97) | 0.987 · 86% / 1% | 0.968 · 79% / 4% | 0.943 · 34% / <1% | 0.966 · 89% / 5% |
+| 3b vit d2 pretrained | 7.2M | 100 (97) | 0.988 · 85% / 1% | 0.969 · 73% / 3% | 0.944 · 29% / <1% | 0.975 · 91% / 5% |
+| 3c vit d4 pretrained | 13.5M | 66 (56) | 0.989 · 84% / 1% | 0.976 · 74% / 3% | 0.946 · 27% / <1% | 0.963 · 90% / 4% |
+| 4 causal d8 pretrained | 26.1M | 94 (84) | 0.989 · 85% / <1% | 0.978 · 80% / 4% | 0.953 · 29% / <1% | 0.978 · 90% / 2% |
+| 5 causal d8 random | 26.1M | 100 (99) | 0.987 · 86% / 1% | 0.969 · 72% / 2% | 0.927 · 24% / <1% | 0.940 · 31% / 3% |
+| 6 upconv | 12.8M | 66 (56) | 0.987 · 87% / 1% | 0.969 · 76% / 3% | 0.933 · 25% / <1% | 0.947 · 90% / 7% |
+
+Takeaways:
+- **Too close to call.** Every trained decoder scores 0.983–0.989 MSE-mean AUROC, and with one seed
+  and 241 test balls, gaps of about 0.005 are noise. The tuned conv AE (`best.pt`, above) gets
+  0.983 / 0.978, so on these defects ViTMAE barely improves on it.
+- **Pretrained decoder weights matter mainly for SSIM peak.** The random-init transformers catch only
+  5–31% there, vs about 90% for the pretrained ones.
+- **Thresholds don't transfer for the mean scores.** They flag far fewer than 5% of normal test balls,
+  so they also miss defects.
+
+Metric definitions, full tables (including thresholds and training curves) and the complete
+observations are in [`docs/VITMAE_RESULTS.md`](docs/VITMAE_RESULTS.md). Regenerate the numbers from
+wandb with `uv run scripts/grid_results.py [--field caught|flagged|threshold]`.
+
+**Caveat:** the heavy synthetic defects are easy for SSIM peak. An *untrained*, randomly initialized conv AE already gets 0.987 SSIM-peak AUROC, because flat black chunks have no local variance. Compare SSIM numbers against that floor, or against subtler defects.
+
 ## Setup
 
 This project uses uv.

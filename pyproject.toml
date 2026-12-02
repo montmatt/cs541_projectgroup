@@ -3,6 +3,7 @@ name = "cs541-projectgroup"
 version = "0.1.0"
 requires-python = ">=3.12"
 dependencies = [
+    "huggingface-hub>=2.5.0",
     "imagehash>=4.3.2",
     "numpy>=2.5.4",
     "opencv-python>=5.0.0.93",
