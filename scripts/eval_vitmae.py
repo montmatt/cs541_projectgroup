@@ -165,14 +165,79 @@ class SizedDefective(torch.utils.data.Dataset):
 SIZES = (1, 2, 3, 4, 5)
 
 
-def evaluate_sizes(model, dev, sizes=SIZES):
+def to_image(t):
+    """[1,H,W] or [H,W] in [0,1] -> 8-bit grayscale PIL image."""
+    return Image.fromarray((t.squeeze().clamp(0, 1).cpu().numpy() * 255).astype(np.uint8))
+
+
+def error_map(x, r, m):
+    """|input - restoration| inside the ball, same fixed scale for every ball (0.5 or more = white)."""
+    return ((x - r).abs() * m * 2).clamp(0, 1)
+
+
+@torch.no_grad()
+def restore(model, ds, idx, dev):
+    """Inputs, scoring restorations (masked to the ball) and ball masks of the chosen items, on the CPU."""
+    x, m = (torch.stack(t) for t in zip(*(ds[i] for i in idx)))
+    return x, model(x.to(dev)).cpu() * m, m
+
+
+def grid_balls(n, test):
+    """Same choice of test balls as preview_mae.make_grid on dan-vitmae-decoders."""
+    return np.linspace(0, len(test) - 1, n).astype(int).tolist()
+
+
+def make_grid(model, dev, n=8, size=None):
+    """Rows: normal / restoration / damaged / restoration, as in preview_mae.make_grid. Damage: the
+    original heavy kind, or the given defect size."""
+    test = golf_balls("test")
+    rows = []
+    for ds in (test, SizedDefective(test, size) if size else Frozen(test)):
+        x, r, _ = restore(model, ds, grid_balls(n, test), dev)
+        rows += [torch.cat(list(t[:, 0]), 1) for t in (x, r)]
+    return to_image(torch.cat(rows))
+
+
+def make_size_grids(model, dev, n=8, sizes=SIZES):
+    """{size: make_grid picture}, one per defect size, all of the same balls."""
+    return {size: make_grid(model, dev, n, size) for size in sizes}
+
+
+def score_balls(model, ds, dev, size, balls, folder):
+    """scores(), also appending one dict per ball to `balls` (if given) and, with a folder, saving each
+    ball's input | restoration | error strip there. size 0 = normal ball."""
+    outs = []
+    hook = model.register_forward_hook(lambda mod, args, y: outs.append(y.cpu())) if folder else None
+    try:
+        s = scores(model, ds, dev)
+    finally:
+        if hook:
+            hook.remove()
+    if balls is None:
+        return s
+    outs = torch.cat(outs) if folder else None
+    for i in range(len(ds)):
+        row = {"ball": i, "size": size, **{name: s[k][i].item() for k, name in enumerate(NAMES)}}
+        if folder:
+            x, m = ds[i]
+            r = outs[i] * m
+            row["image"] = f"ball{i:03d}_size{size}.png"
+            to_image(torch.cat([x, r, error_map(x, r, m)], 2)).save(folder / row["image"])
+        balls.append(row)
+    return s
+
+
+def evaluate_sizes(model, dev, sizes=SIZES, balls=None, folder=None):
     """Detection vs defect size. Yields one flat dict per size: defect_size, and for each MSE/SSIM score
     by_size/<score>/{auroc, caught, defect_score, normal_score} (the last two: average over the test balls).
-    The threshold (95th percentile of normal val scores) doesn't depend on the size."""
+    The threshold (95th percentile of normal val scores) doesn't depend on the size.
+    balls/folder: also collect every test ball's scores / save its images, see score_balls."""
     val, test = golf_balls("val"), golf_balls("test")
-    sv, s0 = scores(model, val, dev), scores(model, test, dev)
+    if folder:
+        folder.mkdir(parents=True, exist_ok=True)
+    sv, s0 = scores(model, val, dev), score_balls(model, test, dev, 0, balls, folder)
     for size in sizes:
-        s1 = scores(model, SizedDefective(test, size), dev)
+        s1 = score_balls(model, SizedDefective(test, size), dev, size, balls, folder)
         row = {"defect_size": size}
         for i, name in enumerate(NAMES):
             thr = sv[i].quantile(0.95).item()

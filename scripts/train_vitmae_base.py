@@ -15,14 +15,17 @@ for eval_vitmae.py. The wandb run has the same name: type, then epochs (the --ep
 stopping may end sooner, see epochs_run in the summary).
 
 Logs to the team wandb (entity/project from sweep.py, group "vitmae-base"): per-epoch losses, then the
-defect scores (same scoring as eval_vitmae.py), a reconstruction grid, and MSE/SSIM results against
-defect size 1-5 (by_size/*).
+defect scores (same scoring as eval_vitmae.py), Daniel's four-row reconstruction grid, the same balls
+in one picture per defect size (reconstructions_size_*), MSE/SSIM results against defect size 1-5
+(by_size/*), and every test ball's scores (ball_scores) and pictures (ball_images/*) at every size; also
+saved as balls.csv and balls/*.png next to the checkpoint.
 --no-wandb skips logging; WANDB_MODE=offline logs locally without uploading.
 
 uv run scripts/train_vitmae_base.py [--epochs 40] [--random-decoder] [--tag T]
 uv run scripts/train_vitmae_base.py --zero-shot     # score Meta's decoder as released, no training
 """
 import argparse
+import csv
 import time
 
 import numpy as np
@@ -35,7 +38,7 @@ from torch.utils.data import DataLoader
 import evaluate as ev
 import models_mae
 from common import ROOT
-from eval_vitmae import MEAN, STD, Frozen, Reconstructor, evaluate_sizes
+from eval_vitmae import MEAN, STD, Frozen, Reconstructor, evaluate_sizes, make_grid, make_size_grids
 from golf_dataset import golf_balls, loader
 from sweep import ENTITY, PROJECT
 from train_vitmae import fixed_rng
@@ -130,6 +133,8 @@ def main():
                                  "doesn't overwrite an earlier checkpoint")
     p.add_argument("--entity", default=ENTITY, help="wandb account or team (default: the team's)")
     p.add_argument("--project", default=PROJECT, help="wandb project (default: the team's)")
+    p.add_argument("--no-ball-images", action="store_true",
+                   help="log every test ball's scores but not its input/restoration/error images")
     p.add_argument("--no-wandb", action="store_true")
     a = p.parse_args()
     if a.zero_shot and a.random_decoder:
@@ -200,13 +205,37 @@ def main():
     recon = Reconstructor(model).to(dev).eval()
     scores = ev.evaluate(recon, dev)
     # run.log, not just the summary: wandb builds charts only from logged metrics
-    run.log({**scores, "reconstructions": wandb.Image(str(out / "recon_best.png"),
-                                                      caption="original / visible patches / reconstruction")})
+    grid, size_grids = make_grid(recon, dev), make_size_grids(recon, dev)
+    grid.save(out / "grid.png")
+    for size, g in size_grids.items():
+        g.save(out / f"grid_size{size}.png")
+    run.log({**scores, "reconstructions": wandb.Image(grid, caption="normal / recon / defective / recon"),
+             **{f"reconstructions_size_{size}": wandb.Image(  # no "/": stays in the Media section
+                 g, caption=f"size {size}: normal / recon / defective / recon") for size, g in size_grids.items()}})
     # defect size (1-5) on the x-axis: one line chart per MSE/SSIM metric
     run.define_metric("defect_size")
     run.define_metric("by_size/*", step_metric="defect_size")
-    for row in evaluate_sizes(recon, dev):
+    balls = []
+    for row in evaluate_sizes(recon, dev, balls=balls, folder=None if a.no_ball_images else out / "balls"):
         run.log(row)
+    # every test ball x (normal = size 0, sizes 1-5), one row each
+    with open(out / "balls.csv", "w", newline="") as f:
+        w = csv.DictWriter(f, balls[0].keys())
+        w.writeheader()
+        w.writerows(balls)
+    # numbers only: pictures are separate panels below, so the table doesn't depend on them loading
+    columns = [k for k in balls[0] if k != "image"]
+    run.log({"ball_scores": wandb.Table(columns=columns, data=[[b[k] for k in columns] for b in balls])})
+    if not a.no_ball_images:  # one panel per size; wandb allows ~100 images per step, so page through steps
+        per_size = {}
+        for b in balls:
+            per_size.setdefault(b["size"], []).append(b)
+        for start in range(0, len(per_size[0]), 100):
+            run.log({f"ball_images/{f'size_{size}' if size else 'normal'}": [
+                wandb.Image(str(out / "balls" / b["image"]),
+                            caption=f"ball {b['ball']}: input / recon / error, mse mean {b['mse mean']:.4f}, "
+                                    f"ssim mean {b['ssim mean']:.3f}") for b in rows[start:start + 100]]
+                for size, rows in per_size.items()})
     run.finish()
 
 
