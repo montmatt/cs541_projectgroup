@@ -14,8 +14,12 @@ Ours:
   - the grey crops are repeated to the 3 channels the ImageNet backbone expects, before the pre-processor
   - evaluation: the team's protocol (as eval_vitmae.py) instead of anomalib's Evaluator: threshold = 95th
     percentile of normal val scores, heavy damage (golf_dataset.Defective, scuff noise seeded), defect sizes 1-5
-  - scores: "patchcore" = anomalib's ball score; "patchcore map mean" = its anomaly map, resized to the
-    128x128 crop and averaged over the ball
+  - scores: "patchcore" = anomalib's ball score; "patchcore map mean" / "patchcore map peak" = its anomaly
+    map, resized to the 128x128 crop, then averaged over the ball / max of the 9x9-blurred map (as evaluate.py's
+    mse mean / mse peak)
+  - pictures: PatchCore reconstructs nothing, so where ViT-MAE shows reconstructions we show anomaly maps,
+    scaled against normal val balls: black = a typical normal ball (median "map mean"), white = the
+    "map peak" threshold (95th percentile of normal val peaks), so only unusual patches light up
   - numpy is seeded too: anomalib's coreset projection draws from it, so otherwise every run differs
 
 GPU memory: step 2 keeps every train patch on the GPU (2088 balls x 1024 patches x 1536 numbers) and step 3
@@ -23,14 +27,18 @@ stacks them into a second copy, so the peak is about 2x the store:
   float32, 256 (anomalib default) ~26 GB    float16, 256 ~13 GB    float16, --image-size 224 ~10 GB
 On a 12 GB card use --precision float16 --image-size 224 (anomalib's own options).
 
-Logs to the team wandb (group "patchcore"; --entity/--project to log elsewhere, --no-wandb to skip):
-scores, by_size/* against defect size, and anomaly-map grids (normal / map / defective / map).
-Saves the bank to checkpoints/patchcore-c<percent>[-fp16][-s<size>][-n<k>][-<tag>]/bank.pth.
+Logs to the team wandb (group "patchcore"; --entity/--project to log elsewhere, --no-wandb to skip) under
+the same keys as train_vitmae_base.py, so the panels line up: scores, "reconstructions" and
+"reconstructions_size_*" (here: normal / anomaly map / defective / anomaly map), by_size/* against defect
+size, every test ball's scores (ball_scores) and pictures (ball_images/*: input / anomaly map) at every size.
+Saves the bank to checkpoints/patchcore-c<percent>[-fp16][-s<size>][-n<k>][-<tag>]/bank.pth, next to
+grid*.png, balls.csv and balls/*.png.
 
 uv run scripts/patchcore.py [--coreset 0.1] [--num-neighbors 9] [--precision float32] [--image-size 256]
 uv run scripts/patchcore.py --precision float16 --image-size 224      # fits a 12 GB GPU
 """
 import argparse
+import csv
 import time
 
 import numpy as np
@@ -46,7 +54,7 @@ from evaluate import auroc, get_device
 from golf_dataset import golf_balls
 from sweep import ENTITY, PROJECT
 
-NAMES = ("patchcore", "patchcore map mean")
+NAMES = ("patchcore", "patchcore map mean", "patchcore map peak")
 
 
 class PatchCoreBalls:
@@ -82,15 +90,29 @@ class PatchCoreBalls:
 
 
 @torch.no_grad()
-def scores(pc, ds, dev):
-    """Per-ball scores, in NAMES order."""
-    out = [[], []]
+def scores(pc, ds, dev, maps=False):
+    """Per-ball scores, in NAMES order; with maps=True also the anomaly maps [N,1,128,128] (float16, CPU)."""
+    out, keep = [[] for _ in NAMES], []
     for x, m in DataLoader(ds, 32):
         x, m = x.to(dev), m.to(dev)
         s, a = pc.predict(x, m)
         out[0].append(s.cpu())
         out[1].append((a.sum((1, 2, 3)) / m.sum((1, 2, 3))).cpu())
-    return [torch.cat(o) for o in out]
+        out[2].append(F.avg_pool2d(a, 9, 1, 4).amax((1, 2, 3)).cpu())
+        if maps:
+            keep.append(a.half().cpu())
+    s = [torch.cat(o) for o in out]
+    return (s, torch.cat(keep)) if maps else s
+
+
+class Shade:
+    """Anomaly map -> [0,1] picture: black = a typical normal ball, white = the normal-peak threshold."""
+
+    def __init__(self, sv):
+        self.lo, self.hi = sv[1].median().item(), sv[2].quantile(0.95).item()
+
+    def __call__(self, a, m):
+        return ((a.float() - self.lo) / (self.hi - self.lo)).clamp(0, 1) * m
 
 
 def results(sv, s0, s1):
@@ -106,15 +128,28 @@ def results(sv, s0, s1):
 
 
 @torch.no_grad()
-def make_grid(pc, dev, scale, size=None, n=8):
-    """Rows: normal / anomaly map / defective / anomaly map (white = `scale` or more)."""
+def make_grid(pc, dev, shade, size=None, n=8):
+    """Rows: normal / anomaly map / defective / anomaly map, the balls of eval_vitmae.make_grid."""
     test = golf_balls("test")
     rows = []
     for ds in (test, SizedDefective(test, size) if size else Frozen(test)):
         x, m = (torch.stack(t).to(dev) for t in zip(*(ds[i] for i in grid_balls(n, test))))
-        a = (pc.predict(x, m)[1] / scale).clamp(0, 1)
-        rows += [torch.cat(list(t[:, 0]), 1) for t in (x, a)]
+        rows += [torch.cat(list(t[:, 0]), 1) for t in (x, shade(pc.predict(x, m)[1], m))]
     return to_image(torch.cat(rows))
+
+
+def score_balls(pc, ds, dev, size, balls, folder, shade):
+    """scores(), appending one dict per ball to `balls` and, with a folder, saving each ball's
+    input | anomaly map strip there (as eval_vitmae.score_balls). size 0 = normal ball."""
+    s, maps = scores(pc, ds, dev, maps=True) if folder else (scores(pc, ds, dev), None)
+    for i in range(len(ds)):
+        row = {"ball": i, "size": size, **{name: s[k][i].item() for k, name in enumerate(NAMES)}}
+        if folder:
+            x, m = ds[i]
+            row["image"] = f"ball{i:03d}_size{size}.png"
+            to_image(torch.cat([x, shade(maps[i], m)], 2)).save(folder / row["image"])
+        balls.append(row)
+    return s
 
 
 def main():
@@ -130,6 +165,8 @@ def main():
     p.add_argument("--tag")
     p.add_argument("--entity", default=ENTITY, help="wandb account or team (default: the team's)")
     p.add_argument("--project", default=PROJECT, help="wandb project (default: the team's)")
+    p.add_argument("--no-ball-images", action="store_true",
+                   help="log every test ball's scores but not its input/anomaly-map images")
     p.add_argument("--no-wandb", action="store_true")
     a = p.parse_args()
     if not a.out:
@@ -157,27 +194,53 @@ def main():
     run.summary.update({"bank_size": len(bank), "fit_s": fit_s, "device": dev})
 
     val, test = golf_balls("val"), golf_balls("test")
-    sv, s0 = scores(pc, val, dev), scores(pc, test, dev)
+    folder = None if a.no_ball_images else out / "balls"
+    if folder:
+        folder.mkdir(exist_ok=True)
+    balls = []
+    sv = scores(pc, val, dev)
+    shade = Shade(sv)
+    s0 = score_balls(pc, test, dev, 0, balls, folder, shade)
     heavy = results(sv, s0, scores(pc, Frozen(test), dev))
     for name in NAMES:
         print(f"{name:18s}: test AUROC {heavy[f'{name}/auroc']:.3f}  |  threshold {heavy[f'{name}/threshold']:.4f}: "
               f"defects caught {heavy[f'{name}/caught']:.2f}, normals flagged {heavy[f'{name}/flagged']:.2f}")
-    scale = 2 * heavy["patchcore/threshold"]  # white = twice the ball-score threshold
-    images = {"anomaly_maps": make_grid(pc, dev, scale)}
-    images.update({f"anomaly_maps_size_{s}": make_grid(pc, dev, scale, s) for s in SIZES})
-    for k, im in images.items():
-        im.save(out / f"{k}.png")
-    run.log({**heavy, **{k: wandb.Image(im, caption="normal / anomaly map / defective / anomaly map")
-                         for k, im in images.items()}})
+    grid = make_grid(pc, dev, shade)
+    size_grids = {size: make_grid(pc, dev, shade, size) for size in SIZES}
+    grid.save(out / "grid.png")
+    for size, g in size_grids.items():
+        g.save(out / f"grid_size{size}.png")
+    # same keys as train_vitmae_base.py, so the panels sit side by side; the captions say what they show
+    run.log({**heavy, "reconstructions": wandb.Image(grid, caption="normal / anomaly map / defective / anomaly map"),
+             **{f"reconstructions_size_{size}": wandb.Image(
+                 g, caption=f"size {size}: normal / anomaly map / defective / anomaly map")
+                for size, g in size_grids.items()}})
 
     run.define_metric("defect_size")
     run.define_metric("by_size/*", step_metric="defect_size")
     for size in SIZES:
-        r = results(sv, s0, scores(pc, SizedDefective(test, size), dev))
+        r = results(sv, s0, score_balls(pc, SizedDefective(test, size), dev, size, balls, folder, shade))
         print(f"size {size}: " + "  |  ".join(
             f"{n} AUROC {r[f'{n}/auroc']:.3f} caught {r[f'{n}/caught']:.2f}" for n in NAMES), flush=True)
         run.log({"defect_size": size, **{f"by_size/{k}": v for k, v in r.items()
                                           if "threshold" not in k and "flagged" not in k}})
+
+    with open(out / "balls.csv", "w", newline="") as f:
+        w = csv.DictWriter(f, balls[0].keys())
+        w.writeheader()
+        w.writerows(balls)
+    columns = [k for k in balls[0] if k != "image"]
+    run.log({"ball_scores": wandb.Table(columns=columns, data=[[b[k] for k in columns] for b in balls])})
+    if folder:  # one panel per size; wandb allows ~100 images per step, so page through steps
+        per_size = {}
+        for b in balls:
+            per_size.setdefault(b["size"], []).append(b)
+        for start in range(0, len(per_size[0]), 100):
+            run.log({f"ball_images/{f'size_{size}' if size else 'normal'}": [
+                wandb.Image(str(folder / b["image"]),
+                            caption=f"ball {b['ball']}: input / anomaly map, score {b['patchcore']:.3f}, "
+                                    f"map peak {b['patchcore map peak']:.3f}") for b in rows[start:start + 100]]
+                for size, rows in per_size.items()})
     run.finish()
 
 

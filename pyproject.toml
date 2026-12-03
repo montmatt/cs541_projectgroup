@@ -13,3 +13,17 @@ dependencies = [
     "torchvision>=0.29.2",
     "wandb>=0.31.2",
 ]
+
+[project.optional-dependencies]
+# Opt-in NVIDIA GPU build of torch on Windows: uv sync --extra cuda
+# (Linux PyPI torch already ships CUDA; macOS uses MPS.)
+cuda = ["torch>=2.15.0", "torchvision>=0.29.2"]
+
+[tool.uv.sources]
+torch = [{ index = "pytorch-cu132", extra = "cuda", marker = "sys_platform == 'win32'" }]
+torchvision = [{ index = "pytorch-cu132", extra = "cuda", marker = "sys_platform == 'win32'" }]
+
+[[tool.uv.index]]
+name = "pytorch-cu132"
+url = "https://download.pytorch.org/whl/cu132"
+explicit = true
