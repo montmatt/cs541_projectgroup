@@ -176,9 +176,11 @@ over a small conv AE.
 0.94 but catches only 24–34%, and `mse mean` flags 3% or fewer of normals instead of 5%. For the mean
 scores, normal test balls score lower than normal val balls, so the val threshold sits too high on
 test. It rarely raises a false alarm, but it misses defects it could have caught. The peak scores
-transfer much better (2–7% flagged). A likely cause is a val/test difference: the ball covers about
-56% of a val crop vs 46% of a test crop (golf_dataset.py self-check), and the source mix may differ.
-We haven't confirmed this. The lesson is that a high AUROC doesn't guarantee a good operating point,
+transfer much better (2–7% flagged). A likely cause is a val/test difference in source mix: 84% of
+val crops come from the Roboflow dataset vs 69% of test crops (golf-ball-detection: 12% vs 23%).
+Ball coverage is not the difference: averaged over each split, the ball covers 57% of a val crop and
+60% of a test crop. (The 0.56/0.46 printed by the golf_dataset.py self-check is the first image of
+each split only.) We haven't confirmed the cause. The lesson is that a high AUROC doesn't guarantee a good operating point,
 so report both.
 
 **3. Pretrained decoder weights matter most for SSIM.** Random-init decoders (rows 2, 5) match the
