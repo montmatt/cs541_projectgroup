@@ -102,31 +102,17 @@ can push a shot several yards off its intended line~\citep{mygolfspy_scuff}. A w
 eye, though, especially when it is mixed in with many good ones. A system that flags worn balls
 automatically, from a photograph, would be useful to players, driving ranges and ball recyclers alike.
 
-We frame this as \emph{unsupervised} defect detection, and the reason is the data. Public golf ball image
-datasets were collected to train object detectors that \emph{find} balls, so nearly every image shows a
-normal ball. We have no real examples of wear to train a classifier on. The question we ask is:
-\emph{can we detect worn golf balls without any examples of wear?} The images are also messy. They range
-from indoor close-ups to distant shots on a course, often contain several balls, and include duplicate,
-blurred and noisy frames.
-
-Unsupervised anomaly detection addresses exactly this setting: a model learns what normal looks like, and
-anything that departs from it is flagged. Leading methods such as PatchCore~\citep{roth2022patchcore} and
-masked autoencoders~\citep{he2022mae} build on large networks, roughly 70M--307M parameters, pretrained on
-the more than one million images of ImageNet~\citep{deng2009imagenet}. Large pretrained networks are costly
-to run, and PatchCore's memory bank grows with the training set. Golf balls are a narrow domain: a single
-object type, seen in grayscale, with a regular texture. This raises a second question: \emph{can a small
-network trained from scratch perform as well as these large pretrained ones?}
+We frame this as \emph{unsupervised} defect detection because we only train on examples of good golf balls and do not train any of our models on bad balls. We use public golf ball image
+datasets that were collected for object detection and every image shows a
+normal ball. The question we ask is:
+\emph{can we detect worn golf balls without any examples of wear?}
 
 \subsection{Research contributions}
 \begin{itemize}
-\item We assemble a training set of 2,731 normal golf ball crops from three public detection datasets.
-  A cleaning pipeline removes exact and near-duplicate images and blurry crops.
-\item Because no real defect data exists, we evaluate every model on the same held-out balls with
-  synthetic surface damage added, using one shared protocol.
-\item We compare three approaches on golf balls: PatchCore as a feature-based baseline; a frozen,
-  pretrained ViTMAE encoder with several finetuned decoder heads (bidirectional, prefix-causal and
-  convolutional, from pretrained or random initialization); and a small convolutional autoencoder of 13.9M
-  parameters trained from scratch.
+\item Training sets for anomaly detection are typically designed for manufacturing, where images are captured from a single view in a controlled setting. Our approach differs in that we train on images from various settings, ranging
+from indoor close-ups to distant shots on a course. Our images often contain several balls with blurred and noisy frames.
+\item SOTA models in anomaly detection can range from 70-307M parameters. We train a 14M parameter custom autoencoder to reach comparable performance.
+\item We are the first, that we are aware of, to train anomaly detection models specifically for the task of detecting worn golf balls.
 \end{itemize}
 
 \section{Related Work}
@@ -141,27 +127,19 @@ score the structural similarity (SSIM)~\citep{wang2004ssim} between input and re
 reconstruction model needs no pretrained network and stores nothing beyond its weights. Its main risk is
 generalizing too well: a model with enough capacity can learn to reproduce defects too.
 
+ViTMAE~\citep{he2022mae} is an autoencoder built on a Vision Transformer
+(ViT)~\citep{dosovitskiy2021vit}. Drawing on the masked language modeling objective introduced by BERT~\citep{devlin2019bert}, ViTMAE hides up to 75\% of input patches
+and runs the encoder on the visible patches only. A lightweight transformer decoder then reconstructs the
+hidden patches from the encoded visible ones and learned mask tokens.
+
 \textbf{Feature-based methods} instead compare the feature representation of a test image with features of
 normal images, using a similarity or distance metric. They are more flexible than reconstruction, because
-the features come from a network pretrained on a large, diverse dataset. A notable example is
-PatchCore~\citep{roth2022patchcore}. It extracts locally aware patch features from the middle layers of an
-ImageNet-pretrained WideResNet-50-2~\citep{zagoruyko2016wrn} and stores those of normal training images in a
-memory bank. It reduces the bank to a representative subset by greedy coreset subsampling. A test image's
-anomaly score is the distance from its most anomalous patch to the nearest patch in the bank. PatchCore is
-among the strongest methods on industrial benchmarks and needs no training. Its cost is memory: the bank,
-and the patch features collected to build it, grow with the training set.
+the features come from a network pretrained on a large, diverse dataset.
 
-\textbf{Masked autoencoders.} ViTMAE~\citep{he2022mae} is an autoencoder built on a Vision Transformer
-(ViT)~\citep{dosovitskiy2021vit}. It splits an image into $16{\times}16$ patches, hides a random 75\% of them,
-and runs the encoder on the visible patches only. A lightweight transformer decoder then reconstructs the
-hidden patches from the encoded visible ones and learned mask tokens. The pretraining task is inspired by the
-masked language modeling objective of BERT~\citep{devlin2019bert}. The authors note that ``the decoder
-architecture can be flexibly designed in a manner that is independent of the encoder
-design''~\citep{he2022mae}. MAE was designed for self-supervised pretraining, but its output is a
-reconstruction, so it can also be used directly as a reconstruction-based anomaly detector. Its encoder
-brings the strength of large-scale pretraining. Masking also stops the model from simply copying its input,
-including any defect, through to the output, the failure mode of an over-capable autoencoder. We use
-the flexibility of the decoder design to compare several decoder heads on top of one frozen encoder.
+A notable example is PatchCore~\citep{roth2022patchcore}. It extracts locally aware patch features from the middle layers of an ImageNet-pretrained WideResNet-50-2~\citep{zagoruyko2016wrn} and stores those of normal training images in a memory bank. It reduces the bank to a representative subset by greedy coreset subsampling. A test image's
+anomaly score is the distance from its most anomalous patch to the nearest patch in the bank. PatchCore is
+among the strongest methods on industrial benchmarks and needs no training at the cost of memory: the bank,
+and the patch features collected to build it, grow with the training set.
 
 \section{Proposed Method}
 \label{sec:proposed_method}
@@ -173,6 +151,9 @@ anomaly map, and we reduce the map to one score per ball in two ways: the \emph{
 the \emph{peak}, the maximum of the map after a $9{\times}9$ box blur. The peak score targets small,
 localized damage that the mean would dilute. For the two reconstruction models, the anomaly map is the
 squared error or one minus the local SSIM between the input and its reconstruction.
+
+\subsection{Data}
+We assemble a training set of 2,731 normal golf ball crops from two public detection datasets, one from Roboflow\footnote{\url{https://universe.roboflow.com/young-jin-park-6vhep/golf-ball-5sqna}} and one from Ultralytics\footnote{\url{https://platform.ultralytics.com/xu-wen/datasets/golf-ball-detection}} and use a cleaning pipeline to remove exact and near-duplicate images and blurry crops. Because no real defect data exists, we apply synthetic surface damage to a portion of our training data and use this as our validation split. We use a test set composed of public data\footnote{\url{https://platform.ultralytics.com/shark-heron/datasets/golf-ball}} as well as images we took ourselves.
 
 \subsection{Baseline: PatchCore}
 We use PatchCore as a feature-based baseline, run through the anomalib library~\citep{akcay2022anomalib},
@@ -198,19 +179,18 @@ three decoder heads:
 \item \textbf{Prefix-causal} (\texttt{causal}): the same blocks with a different token order and an
   attention mask. The visible tokens come first and attend to each other freely. The masked tokens follow in
   raster order, and each one attends to the visible tokens and to the masked tokens before it, as in a
-  prefix language model.
+  prefix language model\citep{raffel2020t5} (AIM\citep{elnouby2024aim} adapted it to image patches).
 \item \textbf{Convolutional} (\texttt{upconv}): the visible tokens and mask tokens are placed on the
   $14{\times}14$ grid as a 512-channel feature map. Two residual $3{\times}3$ convolution blocks spread
   information into the masked cells, and four stride-2 transposed convolutions upsample the map to
-  $224{\times}224$. This decoder has no pretrained weights and only local context: each masked patch can
-  draw on visible patches within about four cells. It has 12.8M parameters, against 26.1M for the 8-block
-  transformer decoders.
+  $224{\times}224$.
 \end{itemize}
-We also score the pretrained MAE decoder without any training (zero-shot). A single masked pass leaves
-75\% of the ball unpredicted, while a pass with no masking lets the model copy defects straight through.
-So at test time we reconstruct each ball four times with fixed complementary masks. Each pass keeps a
-different quarter of the patches visible, so every patch is predicted once from its context, and the four
-predictions together form a full reconstruction.
+All ViTMAE models, zero-shot and finetuned, are scored the same way at test time. A single masked pass
+predicts only the 75\% of patches it hides, leaving the visible quarter without a prediction, while a pass
+with no masking lets the model copy defects straight through. We therefore reconstruct each ball four
+times with fixed complementary masks. Each pass keeps a different quarter of the patches visible, matching
+the 25\% the encoder sees in training, and predicts the other three quarters. Every patch is thus hidden in
+three of the four passes, and we average its three predictions to form the full reconstruction.
 
 \subsection{Small convolutional autoencoder}
 Our third approach asks whether a small network trained from scratch can match the large pretrained ones.
