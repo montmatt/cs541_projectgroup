@@ -153,6 +153,10 @@ localized damage that the mean would dilute. For the two reconstruction models, 
 squared error or one minus the local SSIM between the input and its reconstruction.
 
 \subsection{Data}
+% TODO: this paragraph describes a planned protocol (2 training datasets, synthetic-damage validation,
+% real-photo test set). Every reported result used the protocol in Section 4: all three datasets'
+% cleaned crops (2,731 = train 2,088 / val 402 / test 241), normal val, synthetic damage on the test split.
+% Align this paragraph with Section 4, or move the real-photo test set to Future Work.
 We assemble a training set of 2,731 normal golf ball crops from two public detection datasets, one from Roboflow\footnote{\url{https://universe.roboflow.com/young-jin-park-6vhep/golf-ball-5sqna}} and one from Ultralytics\footnote{\url{https://platform.ultralytics.com/xu-wen/datasets/golf-ball-detection}} and use a cleaning pipeline to remove exact and near-duplicate images and blurry crops. Because no real defect data exists, we apply synthetic surface damage to a portion of our training data and use this as our validation split. We use a test set composed of public data\footnote{\url{https://platform.ultralytics.com/shark-heron/datasets/golf-ball}} as well as images we took ourselves.
 
 \subsection{Baseline: PatchCore}
@@ -207,20 +211,232 @@ $5.7\times10^{-4}$ and batch size 32. During training, balls are randomly flippe
 varied.
 
 \section{Experiment}
-Describe the computational experiments you conducted to validate the approach you took.
+\label{sec:experiment}
+\textbf{Splits.} Every model is trained, or fitted, on the 2,088 normal training crops of the cleaned set.
+The 402 normal validation crops are used for early stopping and for setting detection thresholds, and the
+241 normal test crops are used only for the final evaluation. We keep each source dataset's original split,
+so near-identical frames from one video can still fall into different splits.
+
+\textbf{Defect test set.} We had no images of real worn balls when we ran these experiments, so we paint
+synthetic damage onto a copy of every normal test ball: several scratches, jagged cracks, gouges, noisy
+scuff patches and black broken-off chunks. The damage is deterministic, so every model is scored on the same
+241 normal and 241 damaged balls. It is also deliberately heavy, and so much easier to detect than real wear
+(Section~\ref{sec:discussion}).
+
+\textbf{Metrics.} Each model gives one score per ball (Section~\ref{sec:proposed_method}). We report the
+test AUROC, the probability that a damaged ball scores higher than a normal one, which needs no threshold. To
+measure one realistic operating point, we set a threshold at the 95th percentile of the scores of the normal
+validation balls, chosen without test data and aiming for 5\% false alarms. At that threshold we report the
+share of damaged test balls \emph{caught} and the share of normal test balls wrongly \emph{flagged}. For the
+reconstruction models we compute all of these for the four scores: MSE or $1-$SSIM, each as a mean or a
+peak. SSIM needs a reference point here: even an untrained, randomly initialized autoencoder reaches 0.987
+SSIM-peak AUROC, because the flat black chunks have no local variance, which SSIM penalizes whatever the
+reconstruction. We therefore compare models mainly on the MSE scores.
+
+\textbf{Runs.} For the small autoencoder, the sweep sampled bottleneck sizes 16--256, widths 16--64, batch or
+no normalization, ReLU or LeakyReLU, MSE or L1 loss, learning rates $10^{-4}$--$10^{-2}$, weight decay
+$10^{-7}$--$10^{-3}$, batch sizes 32--128 and augmentation on or off. Each trial trained for up to 40 epochs,
+with Hyperband stopping weak trials early.
+% TODO: number of sweep trials (wandb sweep xb8exdu5)
+The sweep minimizes validation reconstruction error, which does not measure detection, so we scored the best
+configuration with the detection metrics afterwards. For ViTMAE, we score the pretrained decoder without any
+training (zero-shot), both as released and under the prefix-causal mask, and train eight decoders that vary
+attention, depth and initialization (Table~\ref{tab:ablation}). Each decoder is trained with AdamW
+(learning rate $1.5\times10^{-4}$, batch size 32, one seed) under two budgets: 40 epochs with early-stopping
+patience 5, and 100 epochs with patience 10, stopping on the masked validation loss. PatchCore is fitted once
+on the training balls and scores with 9 nearest neighbors.
+% TODO: hardware (GPU type) and training times
 
 \section{Results}
-Describe the results of the experiments, including their immediate implications (e.g., ``the result suggests that technique A performs better
-than technique B''). If your work is purely theoretical, then this section (as well as the previous section) might be replaced with mathematical proofs.
+\label{sec:results}
+
+\begin{table}[t]
+\caption{Main comparison on the synthetic defect test set. Caught and flagged are at the validation
+threshold, for the MSE-peak score. PatchCore has a single score, the distance of its most anomalous patch.
+Parameters are trained / total.}
+\label{tab:main}
+\vskip 0.1in
+\begin{center}
+\begin{small}
+\setlength{\tabcolsep}{3pt}
+\begin{tabular}{lcccc}
+\hline
+ & & \multicolumn{2}{c}{AUROC (MSE)} & Caught / \\
+Model & Params & mean & peak & flagged \\
+\hline
+PatchCore & 0 / 69M & \multicolumn{2}{c}{0.985} & 86\% / 3\% \\
+ViTMAE zero-shot & 0 / 330M & 0.979 & 0.951 & 64\% / 5\% \\
+ViTMAE best$^{*}$ & 26M / 330M & \textbf{0.989} & \textbf{0.978} & 80\% / 4\% \\
+Small AE & 14M / 14M & 0.983 & \textbf{0.978} & 85\% / 5\% \\
+\hline
+\multicolumn{5}{l}{\footnotesize $^{*}$Prefix-causal decoder, pretrained init, 100 epochs.}
+\end{tabular}
+\end{small}
+\end{center}
+\vskip -0.1in
+\end{table}
+% TODO: confirm PatchCore's run (coreset 1% vs 10%) for 0.985 / 86% / 3% (slide 10)
+
+\begin{table}[t]
+\caption{ViTMAE decoder ablation (test AUROC, 100-epoch runs). The 40-epoch results are in
+Appendix~\ref{app:grid}.}
+\label{tab:ablation}
+\vskip 0.1in
+\begin{center}
+\begin{small}
+\setlength{\tabcolsep}{3pt}
+\begin{tabular}{lcccc}
+\hline
+ & & \multicolumn{2}{c}{MSE} & SSIM \\
+Decoder & Params & mean & peak & peak \\
+\hline
+Zero-shot, bidir. & -- & 0.979 & 0.951 & 0.953 \\
+Zero-shot, causal & -- & 0.944 & 0.886 & 0.895 \\
+\hline
+Bidir., 8 blocks & 26.1M & 0.989 & 0.978 & 0.967 \\
+Bidir., 4 blocks & 13.5M & 0.989 & 0.976 & 0.963 \\
+Bidir., 2 blocks & 7.2M & 0.988 & 0.969 & 0.975 \\
+Bidir., 1 block & 4.1M & 0.987 & 0.968 & 0.966 \\
+Causal, 8 blocks & 26.1M & 0.989 & 0.978 & 0.978 \\
+\hline
+Bidir., random init & 26.1M & 0.989 & 0.974 & 0.935 \\
+Causal, random init & 26.1M & 0.987 & 0.969 & 0.940 \\
+Upconv, random init & 12.8M & 0.987 & 0.969 & 0.947 \\
+\hline
+\end{tabular}
+\end{small}
+\end{center}
+\vskip -0.1in
+\end{table}
+
+\textbf{The small autoencoder matches the large pretrained models.} Table~\ref{tab:main} compares the three
+approaches. All of them separate normal from damaged balls almost perfectly, with AUROCs between 0.979 and
+0.989. The small autoencoder ties the best ViTMAE on the peak score (0.978) and is 0.006 below it on the mean
+score; PatchCore reaches 0.985. At the validation threshold the small autoencoder catches 85\% of damaged
+balls at 5\% false alarms, against 80\% for ViTMAE and 86\% for PatchCore. With 241 test balls and one seed,
+gaps of about 0.005 AUROC are within noise, so the three approaches are effectively tied. The small
+autoencoder gets there with about 24 times fewer parameters than ViTMAE, no pretraining and no memory bank,
+while PatchCore needed an estimated 26\,GB of GPU memory at anomalib's default settings.
+
+\textbf{Pretraining transfers, but training on golf balls adds little.} The frozen ImageNet encoder never saw
+a golf ball, yet the released decoder, without any training, already reaches 0.979 MSE-mean AUROC
+(Table~\ref{tab:ablation}). Training a decoder raises this only to 0.987--0.989. Depth hardly matters: one
+block (4.1M parameters) lands within 0.002 of eight on the mean score. The attention pattern does not matter
+either: the prefix-causal and bidirectional decoders tie on both MSE scores. The prefix-causal mask hurts
+only the zero-shot decoder (0.944), whose weights were trained with full attention; finetuning removes the
+gap. Pretrained decoder weights matter mainly for SSIM. Randomly initialized decoders match the pretrained
+ones on MSE, but reach only 0.935--0.947 SSIM-peak AUROC, and only 0.84 after 40 epochs.
+
+\textbf{Longer training lowers the loss more than it improves detection.} Going from 40 to 100 epochs lowered
+the validation loss of every decoder, but moved the AUROCs of pretrained decoders by at most 0.012. Randomly
+initialized decoders gained up to 0.1 SSIM-peak AUROC, and four decoders were still improving at epoch 100
+(Appendix~\ref{app:grid}).
+
+\textbf{A high AUROC does not guarantee a good operating point.} For the mean scores, normal test balls score
+lower than normal validation balls, so the validation threshold sits too high on test. The MSE-mean
+thresholds flag 3\% or fewer of normal test balls instead of 5\%, and the SSIM-mean score catches only
+24--34\% of damaged balls despite an AUROC near 0.94. The peak scores transfer much better, flagging
+2--7\% of normal balls.
 
 \section{Discussion}
-Describe limitations of your work as well as further-ranging implications (e.g., ``our work suggests that doing XYZ in general may be a useful approach to...'').
+\label{sec:discussion}
+\textbf{The synthetic defects are too easy to rank methods.} Every approach, including a decoder that was
+never trained on golf balls, scores near the ceiling, so our test set cannot tell the methods apart. The
+damage is large and high-contrast, while real wear such as scuffs and faded paint is subtle, and the
+rankings may not hold for it. The SSIM floor makes the same point: an untrained network already
+separates the classes on SSIM peak, because the damage is easy to see.
+
+\textbf{Limits of the comparison.} Each configuration was trained once, and the test set has 241 balls per
+class, so we cannot report error bars. We also compared about 20 ViTMAE runs on the test set. Each run chose
+its checkpoint on validation loss alone, but the best test number is still slightly optimistic. A defect set
+built from validation balls would let us choose a model without touching the test set. The threshold
+mismatch for the mean scores points to a difference between the splits: the ball fills about 56\% of a
+validation crop but 46\% of a test crop, and the source mix may differ. We have not confirmed that this is
+the cause.
+
+\textbf{Implications.} On a narrow domain like golf balls, a small network trained from scratch was enough to
+detect this damage. It needs about 14M parameters and stores nothing but its weights. Large
+pretrained models also work, and transfer to golf balls without seeing any, but they did not do better
+here. Whether pretraining pays off on subtle, real wear is the question our test set could not answer.
 
 \section{Conclusions and Future Work}
-Briefly summarize the key findings your paper and point out interesting directions for future inquiry.
+\label{sec:conclusions}
+We asked whether worn golf balls can be detected without examples of wear, and whether a small network can
+match large pretrained ones. On heavy synthetic damage, all three approaches (PatchCore, a frozen ViTMAE with
+finetuned decoders, and a 13.9M-parameter autoencoder) reach 0.98--0.99 AUROC, and the small autoencoder
+matches the others at a fraction of their size. Within ViTMAE, decoder depth and attention pattern made no
+difference, and pretrained decoder weights mattered only for the SSIM scores. The main next step is a test
+set of real worn balls, from public data and our own photographs, which would show whether these results
+hold for subtle damage. Grading the synthetic damage by severity would show where each method starts to
+fail. Beyond that, a ball detector could feed crops to the defect model to process whole images, and the
+system could be tested in a practical setting such as balls on a moving conveyor. Repeated seeds and model
+selection on validation defects would make the comparison more reliable.
 
 \bibliography{paper}
 \bibliographystyle{cs541}
+
+\appendix
+\section{Full ViTMAE grid results}
+\label{app:grid}
+
+\begin{table*}[t]
+\caption{Test AUROC of every ViTMAE configuration after 40 and 100 epochs. Zero-shot rows do not train, so
+both columns are identical.}
+\label{tab:grid}
+\vskip 0.1in
+\begin{center}
+\begin{small}
+\begin{tabular}{lcccccccc}
+\hline
+ & \multicolumn{2}{c}{MSE mean} & \multicolumn{2}{c}{MSE peak} & \multicolumn{2}{c}{SSIM mean} &
+ \multicolumn{2}{c}{SSIM peak} \\
+Decoder & 40 & 100 & 40 & 100 & 40 & 100 & 40 & 100 \\
+\hline
+Zero-shot, bidir.        & 0.979 & 0.979 & 0.951 & 0.951 & 0.925 & 0.925 & 0.953 & 0.953 \\
+Zero-shot, causal        & 0.944 & 0.944 & 0.886 & 0.886 & 0.952 & 0.952 & 0.895 & 0.895 \\
+Bidir., 8, pretrained    & 0.988 & 0.989 & 0.974 & 0.978 & 0.952 & 0.952 & 0.969 & 0.967 \\
+Bidir., 8, random        & 0.983 & 0.989 & 0.963 & 0.974 & 0.917 & 0.930 & 0.840 & 0.935 \\
+Bidir., 1, pretrained    & 0.987 & 0.987 & 0.962 & 0.968 & 0.942 & 0.943 & 0.955 & 0.966 \\
+Bidir., 2, pretrained    & 0.987 & 0.988 & 0.966 & 0.969 & 0.941 & 0.944 & 0.963 & 0.975 \\
+Bidir., 4, pretrained    & 0.987 & 0.989 & 0.970 & 0.976 & 0.943 & 0.946 & 0.969 & 0.963 \\
+Causal, 8, pretrained    & 0.987 & 0.989 & 0.969 & 0.978 & 0.947 & 0.953 & 0.973 & 0.978 \\
+Causal, 8, random        & 0.984 & 0.987 & 0.964 & 0.969 & 0.918 & 0.927 & 0.835 & 0.940 \\
+Upconv, random           & 0.986 & 0.987 & 0.966 & 0.969 & 0.930 & 0.933 & 0.942 & 0.947 \\
+\hline
+\end{tabular}
+\end{small}
+\end{center}
+\end{table*}
+
+\begin{table}[h]
+\caption{ViTMAE training: epoch at which each run stopped, its best epoch and best validation loss (masked
+MSE in ImageNet-normalized units), for the 40-epoch (patience 5) and 100-epoch (patience 10) budgets.
+$^{\dagger}$Best epoch within the last 5, so still improving at the cap.}
+\label{tab:training}
+\vskip 0.1in
+\begin{center}
+\begin{small}
+\setlength{\tabcolsep}{3pt}
+\begin{tabular}{lcccccc}
+\hline
+ & \multicolumn{3}{c}{40 epochs} & \multicolumn{3}{c}{100 epochs} \\
+Decoder & stop & best & loss & stop & best & loss \\
+\hline
+Bidir., 8, pre. & 32 & 27 & 0.084 & 53 & 43 & 0.083 \\
+Bidir., 8, rand. & 40 & 40 & 0.162 & 100 & 96$^{\dagger}$ & 0.122 \\
+Bidir., 1, pre. & 40 & 40 & 0.125 & 100 & 97$^{\dagger}$ & 0.118 \\
+Bidir., 2, pre. & 37 & 32 & 0.105 & 100 & 97$^{\dagger}$ & 0.100 \\
+Bidir., 4, pre. & 40 & 38 & 0.096 & 66 & 56 & 0.093 \\
+Causal, 8, pre. & 23 & 18 & 0.093 & 94 & 84 & 0.088 \\
+Causal, 8, rand. & 40 & 39 & 0.150 & 100 & 99$^{\dagger}$ & 0.124 \\
+Upconv, rand. & 39 & 34 & 0.130 & 66 & 56 & 0.120 \\
+\hline
+\end{tabular}
+\end{small}
+\end{center}
+\end{table}
+% TODO: add training/validation loss curves (wandb group vitmae-grid; small-AE sweep run 0rfyew3h).
+% The rubric asks for loss curves under "Parameter optimization".
 
 \end{document} 
 
