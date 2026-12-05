@@ -5,7 +5,7 @@
 - Neel Awsare
 - Daniel Gwon
 - Matthew Montero
-- Onkar Sama
+- Onkar Dhillon
 
 ## Paper
 

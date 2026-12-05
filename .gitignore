@@ -6,4 +6,5 @@ __pycache__
 checkpoints
 wandb
 mae_preview.png
-defects_preview.pngreport/build
+defects_preview.png
+report/build
