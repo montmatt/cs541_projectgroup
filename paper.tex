@@ -91,8 +91,17 @@
 %\footnotetext{hi}
 
 \begin{abstract} 
-Describe {\bf briefly} the computational problem you tackled, the approach you explored, the analyses you performed, and the results you obtained.
-Point out advantages of your approach compared to prior approaches (if any).
+Worn golf balls fly less predictably, but public golf ball images show almost only normal balls, so a
+defect classifier cannot be trained directly. We treat wear detection as unsupervised anomaly detection:
+models learn from normal balls only and flag balls that depart from them. From three public detection
+datasets we build a cleaned set of 2,731 grayscale ball crops, and we evaluate on held-out balls with heavy
+synthetic damage. We compare three approaches: PatchCore with an ImageNet-pretrained backbone; a frozen,
+pretrained ViTMAE-Large encoder with finetuned decoders that vary attention (bidirectional, prefix-causal,
+convolutional), depth and initialization; and a 13.9M-parameter convolutional autoencoder tuned with a
+Bayesian hyperparameter sweep. All three reach 0.98--0.99 test AUROC, and the small autoencoder matches the
+pretrained models with about 24 times fewer parameters than ViTMAE and no memory bank. Within ViTMAE, decoder
+depth and attention pattern make no measurable difference. We also find that the synthetic defects are too
+easy to rank methods, and that a high AUROC does not guarantee a well-calibrated detection threshold.
 \end{abstract} 
 
 \section{Introduction}
