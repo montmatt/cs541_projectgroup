@@ -192,7 +192,7 @@ three decoder heads:
 \item \textbf{Prefix-causal} (\texttt{causal}): the same blocks with a different token order and an
   attention mask. The visible tokens come first and attend to each other freely. The masked tokens follow in
   raster order, and each one attends to the visible tokens and to the masked tokens before it, as in a
-  prefix language model\citep{raffel2020t5} (AIM\citep{elnouby2024aim} adapted it to image patches).
+  prefix language model~\citep{raffel2020t5} (AIM~\citep{elnouby2024aim} adapted it to image patches).
 \item \textbf{Convolutional} (\texttt{upconv}): the visible tokens and mask tokens are placed on the
   $14{\times}14$ grid as a 512-channel feature map. Two residual $3{\times}3$ convolution blocks spread
   information into the masked cells, and four stride-2 transposed convolutions upsample the map to
