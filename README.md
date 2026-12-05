@@ -12,6 +12,33 @@
 - [Link to Paper Proposal](https://docs.google.com/document/d/1iLjUq3U7Ygea7iWgvsFbWedjgt0L40MWl2J0o4DOJvw/edit?usp=sharing)
 - Link to paper (not available yet)
 
+### Report (Overleaf sync)
+
+[`report/`](report) holds the LaTeX paper (`paper.tex`, `paper.bib`, the CS541 style files). It is a squashed [git subtree](https://github.com/git/git/blob/master/contrib/subtree/git-subtree.adoc) of the team Overleaf project, so the files live in this repo and Overleaf is a second remote.
+
+One-time setup per clone:
+
+```bash
+git remote add overleaf https://git.overleaf.com/6b144978138a1e6f4c878ef5
+```
+
+Overleaf asks for a username and password: use `git` as the username and an Overleaf Git token (Overleaf → Account Settings → Git integration) as the password. The macOS keychain remembers it.
+
+Sync, from the repo root:
+
+```bash
+# Overleaf -> repo (do this first, every time)
+git subtree pull --prefix=report overleaf main --squash
+
+# repo -> Overleaf
+git subtree push --prefix=report overleaf main
+```
+
+- Pull before you push. Overleaf rejects a push that isn't a fast-forward.
+- Keep commits that touch `report/` separate from code commits. `subtree push` copies their messages to Overleaf.
+- Merge any PR that contains a `subtree pull` (or the original import) with GitHub's **Create a merge commit** button, not *Squash and merge* or *Rebase and merge*. Git subtree records which Overleaf version it last synced in that commit's message (`git-subtree-dir:` / `git-subtree-split:`). Squash and rebase rewrite the commit, and then the next `subtree pull` can't find its starting point and can fail or bring in duplicate history. Other PRs can be merged any way you like.
+- The simplest workflow is to write in Overleaf and run `subtree pull` before merging to `main`. Push from the repo only when you edited `report/` locally, for example to add figures.
+
 ## [Data](data)
 
 - [`data/raw`](data/raw) = imported sources
