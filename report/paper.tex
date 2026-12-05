@@ -36,12 +36,12 @@
 
 % The \icmltitle you define below is probably too long as a header.
 % Therefore, a short form for the running title is supplied here:
-\icmltitlerunning{Title of My Paper}
+\icmltitlerunning{Unsupervised Golf Ball Defect Detection}
 
 \begin{document} 
 
 \twocolumn[
-\icmltitle{Title of My Paper}
+\icmltitle{Unsupervised Golf Ball Defect Detection}
 
 % It is OKAY to include author information, even for blind
 % submissions: the style file will automatically remove it for you
@@ -59,18 +59,21 @@
 \icmlsetsymbol{equal}{*}
 
 \begin{icmlauthorlist}
-\icmlauthor{Aeiau Zzzz}{wpi}
-\icmlauthor{Bauiu C.~Yyyy}{wpi}
+\icmlauthor{Neel Awsare}{wpi}
+\icmlauthor{Daniel Gwon}{wpi}
+\icmlauthor{Matthew Montero}{wpi}
+\icmlauthor{Onkar Dhillon}{wpi}
 \end{icmlauthorlist}
 
 \icmlaffiliation{wpi}{Worcester Polytechnic Institute}
 
-\icmlcorrespondingauthor{Cieua Vvvvv}{c.vvvvv@wpi.edu}
+% TODO: add a corresponding author and their email, or delete this line
+%\icmlcorrespondingauthor{Name}{email@wpi.edu}
 
-% You may provide any keywords that you 
-% find helpful for describing your paper; these are used to populate 
+% You may provide any keywords that you
+% find helpful for describing your paper; these are used to populate
 % the "keywords" metadata in the PDF but will not be shown in the document
-\icmlkeywords{boring formatting information, machine learning, ICML}
+\icmlkeywords{anomaly detection, autoencoder, masked autoencoder, PatchCore, golf ball}
 
 \vskip 0.3in
 ]
@@ -93,23 +96,135 @@ Point out advantages of your approach compared to prior approaches (if any).
 \end{abstract} 
 
 \section{Introduction}
-{\bf Problem before solution}:
-Begin by describing a (computational) {\bf problem} and why the problem is {\bf important}. If previous research has
-explored plausible solutions to solve the problem, then point out how these approaches may be lacking. Then briefly {\bf motivate}
-why a new approach (the approach you explore in this paper) is worth exploring. Don't go into too much detail yet how it works -- that will
-be left for Section \ref{sec:proposed_method}).
+A golf ball's surface is engineered: its dimple pattern sets the lift and drag the ball experiences in
+flight. Damage to that surface changes how the ball flies. Testing has shown that even a light scuff
+can push a shot several yards off its intended line~\citep{mygolfspy_scuff}. A worn ball is hard to spot by
+eye, though, especially when it is mixed in with many good ones. A system that flags worn balls
+automatically, from a photograph, would be useful to players, driving ranges and ball recyclers alike.
+
+We frame this as \emph{unsupervised} defect detection, and the reason is the data. Public golf ball image
+datasets were collected to train object detectors that \emph{find} balls, so nearly every image shows a
+normal ball. We have no real examples of wear to train a classifier on. The question we ask is:
+\emph{can we detect worn golf balls without any examples of wear?} The images are also messy. They range
+from indoor close-ups to distant shots on a course, often contain several balls, and include duplicate,
+blurred and noisy frames.
+
+Unsupervised anomaly detection addresses exactly this setting: a model learns what normal looks like, and
+anything that departs from it is flagged. Leading methods such as PatchCore~\citep{roth2022patchcore} and
+masked autoencoders~\citep{he2022mae} build on large networks, roughly 70M--307M parameters, pretrained on
+the more than one million images of ImageNet~\citep{deng2009imagenet}. Large pretrained networks are costly
+to run, and PatchCore's memory bank grows with the training set. Golf balls are a narrow domain: a single
+object type, seen in grayscale, with a regular texture. This raises a second question: \emph{can a small
+network trained from scratch perform as well as these large pretrained ones?}
 
 \subsection{Research contributions}
-Describe clearly and concisely what your paper {\bf uniquely} contributes to the research community, i.e., that has never been done before.
+\begin{itemize}
+\item We assemble a training set of 2,731 normal golf ball crops from three public detection datasets.
+  A cleaning pipeline removes exact and near-duplicate images and blurry crops.
+\item Because no real defect data exists, we evaluate every model on the same held-out balls with
+  synthetic surface damage added, using one shared protocol.
+\item We compare three approaches on golf balls: PatchCore as a feature-based baseline; a frozen,
+  pretrained ViTMAE encoder with several finetuned decoder heads (bidirectional, prefix-causal and
+  convolutional, from pretrained or random initialization); and a small convolutional autoencoder of 13.9M
+  parameters trained from scratch.
+\end{itemize}
 
 \section{Related Work}
-Describe previous approaches (in somewhat greater detail than the introduction) to tackling the problem. Pick any citation style you prefer and use it
-consistently (here's a random citation \cite{mitchell80}). Explain how previous work may be lacking in certain ways, and use your critical review
-of prior work to further motivate your research.
+Unsupervised visual anomaly detection methods fall into two broad families.
+
+\textbf{Reconstruction-based methods} train a model to reproduce images of normal objects only. The model
+never learns to reproduce an anomaly, so a defective input gets a relatively high reconstruction error,
+which serves as the anomaly score. The usual model is an autoencoder whose decoder is kept at test time,
+unlike in representation learning, where the decoder is discarded. Pixel-wise error
+penalizes small misalignments heavily and can miss texture changes, so \citet{bergmann2019ssim} instead
+score the structural similarity (SSIM)~\citep{wang2004ssim} between input and reconstruction. A
+reconstruction model needs no pretrained network and stores nothing beyond its weights. Its main risk is
+generalizing too well: a model with enough capacity can learn to reproduce defects too.
+
+\textbf{Feature-based methods} instead compare the feature representation of a test image with features of
+normal images, using a similarity or distance metric. They are more flexible than reconstruction, because
+the features come from a network pretrained on a large, diverse dataset. A notable example is
+PatchCore~\citep{roth2022patchcore}. It extracts locally aware patch features from the middle layers of an
+ImageNet-pretrained WideResNet-50-2~\citep{zagoruyko2016wrn} and stores those of normal training images in a
+memory bank. It reduces the bank to a representative subset by greedy coreset subsampling. A test image's
+anomaly score is the distance from its most anomalous patch to the nearest patch in the bank. PatchCore is
+among the strongest methods on industrial benchmarks and needs no training. Its cost is memory: the bank,
+and the patch features collected to build it, grow with the training set.
+
+\textbf{Masked autoencoders.} ViTMAE~\citep{he2022mae} is an autoencoder built on a Vision Transformer
+(ViT)~\citep{dosovitskiy2021vit}. It splits an image into $16{\times}16$ patches, hides a random 75\% of them,
+and runs the encoder on the visible patches only. A lightweight transformer decoder then reconstructs the
+hidden patches from the encoded visible ones and learned mask tokens. The pretraining task is inspired by the
+masked language modeling objective of BERT~\citep{devlin2019bert}. The authors note that ``the decoder
+architecture can be flexibly designed in a manner that is independent of the encoder
+design''~\citep{he2022mae}. MAE was designed for self-supervised pretraining, but its output is a
+reconstruction, so it can also be used directly as a reconstruction-based anomaly detector. Its encoder
+brings the strength of large-scale pretraining. Masking also stops the model from simply copying its input,
+including any defect, through to the output, the failure mode of an over-capable autoencoder. We use
+the flexibility of the decoder design to compare several decoder heads on top of one frozen encoder.
 
 \section{Proposed Method}
 \label{sec:proposed_method}
-Describe the computational approach -- based obviously on neural networks -- that you took to tackle the problem.
+All models share the same input. Every bounding box in the source datasets yields one crop: the box is
+expanded to a square around its center, converted to grayscale and resized to $128{\times}128$. Pixels
+outside the ball's circle are set to black, and losses and anomaly scores are computed on ball pixels
+only. Every model is trained, or fitted, on normal balls only. At test time it produces a per-pixel
+anomaly map, and we reduce the map to one score per ball in two ways: the \emph{mean} over the ball, and
+the \emph{peak}, the maximum of the map after a $9{\times}9$ box blur. The peak score targets small,
+localized damage that the mean would dilute. For the two reconstruction models, the anomaly map is the
+squared error or one minus the local SSIM between the input and its reconstruction.
+
+\subsection{Baseline: PatchCore}
+We use PatchCore as a feature-based baseline, run through the anomalib library~\citep{akcay2022anomalib},
+so no training is involved. Each grayscale crop is repeated to three channels, resized to $256{\times}256$
+and normalized with ImageNet statistics. The backbone is a WideResNet-50-2 pretrained on ImageNet, and patch
+features come from its second and third stages. The memory bank keeps a representative 1\% of the patch
+features of the normal training balls, chosen by greedy coreset subsampling. A ball's score comes from the
+patch farthest from any patch in the bank.
+% TODO: check the coreset ratio used for the reported run (slides: 1%, scripts/patchcore.py default: 10%)
+
+\subsection{Pretrained ViTMAE with finetuned decoders}
+Our second approach keeps a pretrained masked autoencoder's encoder and studies which decoder suits golf
+balls best. We use Meta's released MAE ViT-L/16 checkpoint and freeze its encoder (about 303M parameters).
+Only the decoder is trained. Crops are upsampled to $224{\times}224$ (a $14{\times}14$ grid of patches),
+repeated to three channels and ImageNet-normalized. As in MAE pretraining, the encoder sees 25\% of the
+patches, chosen at random, and the decoder predicts the other 75\%. The loss is the mean squared error on
+the masked patches, over ball pixels only, optimized with AdamW~\citep{loshchilov2019adamw}. We compare
+three decoder heads:
+\begin{itemize}
+\item \textbf{Bidirectional} (\texttt{vit}): MAE's own decoder, 8 transformer blocks of width 512 with full
+  attention among all tokens. We initialize it from the pretrained MAE decoder or at random, and also train
+  shallower versions (1, 2 and 4 blocks) initialized from the first pretrained blocks.
+\item \textbf{Prefix-causal} (\texttt{causal}): the same blocks with a different token order and an
+  attention mask. The visible tokens come first and attend to each other freely. The masked tokens follow in
+  raster order, and each one attends to the visible tokens and to the masked tokens before it, as in a
+  prefix language model.
+\item \textbf{Convolutional} (\texttt{upconv}): the visible tokens and mask tokens are placed on the
+  $14{\times}14$ grid as a 512-channel feature map. Two residual $3{\times}3$ convolution blocks spread
+  information into the masked cells, and four stride-2 transposed convolutions upsample the map to
+  $224{\times}224$. This decoder has no pretrained weights and only local context: each masked patch can
+  draw on visible patches within about four cells. It has 12.8M parameters, against 26.1M for the 8-block
+  transformer decoders.
+\end{itemize}
+We also score the pretrained MAE decoder without any training (zero-shot). A single masked pass leaves
+75\% of the ball unpredicted, while a pass with no masking lets the model copy defects straight through.
+So at test time we reconstruct each ball four times with fixed complementary masks. Each pass keeps a
+different quarter of the patches visible, so every patch is predicted once from its context, and the four
+predictions together form a full reconstruction.
+
+\subsection{Small convolutional autoencoder}
+Our third approach asks whether a small network trained from scratch can match the large pretrained ones.
+The encoder applies four stride-2 convolutions (kernel 4) with 64, 128, 256 and 512 channels, taking the
+$128{\times}128$ crop to an $8{\times}8{\times}512$ feature map. A linear layer then compresses it to a
+bottleneck of $z = 128$ features. The decoder mirrors the encoder with transposed convolutions and ends in a
+sigmoid. The bottleneck is far smaller than the 16,384 input pixels, so the model cannot copy a defect
+through and has to learn what a normal ball looks like. The model has 13.9M parameters and is trained with
+masked MSE on ball pixels. We chose its configuration with a Bayesian hyperparameter sweep in Weights \&
+Biases~\citep{wandb}, minimizing validation reconstruction error. The search covered bottleneck size,
+width, normalization, activation, loss, learning rate, weight decay, batch size and augmentation. The best
+configuration uses no normalization, LeakyReLU activations, MSE loss, a learning rate of about
+$5.7\times10^{-4}$ and batch size 32. During training, balls are randomly flipped and their brightness is
+varied.
 
 \section{Experiment}
 Describe the computational experiments you conducted to validate the approach you took.
