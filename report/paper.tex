@@ -162,11 +162,17 @@ localized damage that the mean would dilute. For the two reconstruction models, 
 squared error or one minus the local SSIM between the input and its reconstruction.
 
 \subsection{Data}
-% TODO: this paragraph describes a planned protocol (2 training datasets, synthetic-damage validation,
-% real-photo test set). Every reported result used the protocol in Section 4: all three datasets'
-% cleaned crops (2,731 = train 2,088 / val 402 / test 241), normal val, synthetic damage on the test split.
-% Align this paragraph with Section 4, or move the real-photo test set to Future Work.
-We assemble a training set of 2,731 normal golf ball crops from two public detection datasets, one from Roboflow\footnote{\url{https://universe.roboflow.com/young-jin-park-6vhep/golf-ball-5sqna}} and one from Ultralytics\footnote{\url{https://platform.ultralytics.com/xu-wen/datasets/golf-ball-detection}} and use a cleaning pipeline to remove exact and near-duplicate images and blurry crops. Because no real defect data exists, we apply synthetic surface damage to a portion of our training data and use this as our validation split. We use a test set composed of public data\footnote{\url{https://platform.ultralytics.com/shark-heron/datasets/golf-ball}} as well as images we took ourselves.
+We combine three public golf ball detection datasets, one from
+Roboflow\footnote{\url{https://universe.roboflow.com/young-jin-park-6vhep/golf-ball-5sqna}} and two from
+Ultralytics\footnote{\url{https://platform.ultralytics.com/xu-wen/datasets/golf-ball-detection}}\textsuperscript{,}\footnote{\url{https://platform.ultralytics.com/shark-heron/datasets/golf-ball}},
+3,237 images in all. Every ball in them is normal. Cropping every box of at least 32 pixels yields 4,320
+crops, many of them duplicate or blurry video frames. A three-stage cleaning pipeline removes them: SHA-256
+hashes drop byte-identical crops; 64-bit perceptual hashes group near-duplicates (Hamming distance at most 1),
+and only the sharpest crop of each group is kept; and crops whose Laplacian variance inside the ball falls
+below 40 are dropped as blurry. This leaves 2,731 crops, 63\% of the original. We keep each dataset's own
+train/validation/test split, giving 2,088 training, 402 validation and 241 test crops. All three splits
+contain normal balls only; Section~\ref{sec:experiment} describes how we add synthetic damage to the test
+balls for evaluation.
 
 \subsection{Baseline: PatchCore}
 We use PatchCore as a feature-based baseline, run through the anomalib library~\citep{akcay2022anomalib},
@@ -359,9 +365,9 @@ separates the classes on SSIM peak, because the damage is easy to see.
 class, so we cannot report error bars. We also compared about 20 ViTMAE runs on the test set. Each run chose
 its checkpoint on validation loss alone, but the best test number is still slightly optimistic. A defect set
 built from validation balls would let us choose a model without touching the test set. The threshold
-mismatch for the mean scores points to a difference between the splits: the ball fills about 56\% of a
-validation crop but 46\% of a test crop, and the source mix may differ. We have not confirmed that this is
-the cause.
+mismatch for the mean scores points to a difference between the splits. Their source mix differs: 84\% of
+validation crops come from the Roboflow dataset but only 69\% of test crops. We have not confirmed that this
+is the cause.
 
 \textbf{Implications.} On a narrow domain like golf balls, a small network trained from scratch was enough to
 detect this damage. It needs about 14M parameters and stores nothing but its weights. Large
