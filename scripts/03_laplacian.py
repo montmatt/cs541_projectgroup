@@ -6,8 +6,13 @@ Crops are grayscale and circular-masked; eroding the non-black ball region avoid
 measuring the strong artificial circular boundary.
 
 Examples:
- uv run python scripts/03_laplacian.py --input data/cleaned_phash --output data/cleaned_final
- uv run python scripts/03_laplacian.py --input data/cleaned_phash --output data/cleaned_final --threshold 40
+ uv run python scripts/03_laplacian.py --input data/work/cleaned_phash --output data/work/cleaned_final
+ uv run python scripts/03_laplacian.py --input data/work/cleaned_phash --output data/work/cleaned_final --threshold 40
+
+Intermediate stages go to the gitignored data/work/. Publish a finished run by copying
+<output>/*.ndjson and its image folders into data/cleaned_final/ (what the loader reads) and the
+audit files (sha256_duplicates.json, near_duplicate_groups.json, laplacian_scores.csv) into
+data/reports/<train|web-test-set>/.
 
 Requires: opencv-python, numpy (uv add opencv-python numpy)
 """
@@ -37,8 +42,8 @@ def blur_score(path, margin):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--input', default='data/cleaned_phash')
-    parser.add_argument('--output', default='data/cleaned_final')
+    parser.add_argument('--input', default='data/work/cleaned_phash')
+    parser.add_argument('--output', default='data/work/cleaned_final')
     parser.add_argument('--threshold', type=float, default=None,
                         help='Remove images with score below this threshold; omit to score only')
     parser.add_argument('--margin', type=int, default=5, help='Mask erosion radius in pixels')

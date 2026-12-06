@@ -17,8 +17,8 @@ containing {"threshold": ..., "groups": [{"members": [...], ...}, ...]} in
 <output>_review/near_duplicate_groups.json. The original input is untouched.
 
 Run from project root:
-    uv run python scripts/02_phash.py --input data/cleaned_sha \\
-        --output data/cleaned_phash --threshold 2
+    uv run python scripts/02_phash.py --input data/work/cleaned_sha \\
+        --output data/work/cleaned_phash --threshold 1
 """
 import argparse
 from pathlib import Path
@@ -75,9 +75,9 @@ def pick_sharpest(group):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--input', default='data/cleaned_sha',
+    parser.add_argument('--input', default='data/work/cleaned_sha',
                         help='Input dataset directory containing NDJSONs and images')
-    parser.add_argument('--output', default='data/cleaned_phash',
+    parser.add_argument('--output', default='data/work/cleaned_phash',
                         help='New output directory for automatically cleaned dataset')
     parser.add_argument('--threshold', type=int, default=2,
                         help='Maximum 64-bit pHash Hamming distance to group anchor (default: 2)')

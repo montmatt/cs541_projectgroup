@@ -50,7 +50,7 @@ When duplicates are found, one image is retained and the remaining identical fil
 **Heuristic:** Exact SHA-256 hash equality. No numerical similarity threshold is required.
 
 **Input:** `data/cropped/`  
-**Output:** `data/cleaned_sha/`
+**Output:** `data/work/cleaned_sha/` (scratch, gitignored; audit file kept in `data/reports/train/sha256_duplicates.json`)
 
 This step removes redundant files without comparing their visual appearance.
 
@@ -73,8 +73,8 @@ The initial pHash threshold was `2`, but it was reduced to `1` after observing s
 
 A threshold of `1` is more conservative and is intended to preserve more useful variation in golf ball texture, rotation, and illumination.
 
-**Input:** `data/cleaned_sha/`  
-**Output:** `data/cleaned_phash/`
+**Input:** `data/work/cleaned_sha/`  
+**Output:** `data/work/cleaned_phash/` (scratch, gitignored; group audit kept in `data/reports/train/near_duplicate_groups.json`)
 
 This threshold is a heuristic rather than a guarantee of visual identity. Distinct images can have similar perceptual hashes.
 
@@ -96,8 +96,8 @@ Sharpness is evaluated using the interior of the golf ball to reduce interferenc
 
 The threshold of `40` is a provisional quality-control heuristic, not an experimentally validated cutoff. Some naturally low-texture images may also receive low scores.
 
-**Input:** `data/cleaned_phash/`  
-**Output:** `data/cleaned_final/`
+**Input:** `data/work/cleaned_phash/`  
+**Output:** `data/work/cleaned_final/`, then copied into `data/cleaned_final/` (scores kept in `data/reports/train/laplacian_scores.csv`)
 
 The script also produces `laplacian_scores.csv` for recording image sharpness scores.
 
@@ -108,18 +108,20 @@ Run the cleaning stages sequentially from the project root:
 ```bash
 uv run python scripts/01_sha256.py \
   --input data/cropped \
-  --output data/cleaned_sha
+  --output data/work/cleaned_sha
 
 uv run python scripts/02_phash.py \
-  --input data/cleaned_sha \
-  --output data/cleaned_phash \
+  --input data/work/cleaned_sha \
+  --output data/work/cleaned_phash \
   --threshold 1
 
 uv run python scripts/03_laplacian.py \
-  --input data/cleaned_phash \
-  --output data/cleaned_final \
+  --input data/work/cleaned_phash \
+  --output data/work/cleaned_final \
   --threshold 40
 ```
+
+Intermediate stages are scratch (`data/work/` is gitignored, and a stage refuses to write into an existing folder, so delete `data/work/` before a rerun). To publish a run, copy `data/work/cleaned_final/*.ndjson` and its dataset folders into `data/cleaned_final/` (which also holds `web-test-set`), and the three audit files (`sha256_duplicates.json`, `near_duplicate_groups.json`, `laplacian_scores.csv`) into `data/reports/train/`.
 
 The shared `scripts/cleaning_common.py` module provides utilities for loading image records, processing directories, saving filtered datasets, and generating reports. It does not independently execute the three filtering stages.
 
@@ -237,16 +239,18 @@ The final configuration prioritizes removing highly redundant and potentially lo
 
 The resulting dataset is compatible with the project's PyTorch dataset loader and has passed its basic loading and masking checks. Further experiments are needed to determine whether the cleaning pipeline improves the MAE's anomaly-detection performance.
 
-## 10. Web Test Set (`data/web_test/`)
+## 10. Web Test Set (`data/cleaned_final/web-test-set.ndjson`)
 
 The web-sourced test set (`data/raw/web-test-set.ndjson`: real defective balls and normal balls with and without logos/prints) goes through the same steps, kept separate from the training data so neither set can remove images from the other:
 
 ```bash
 uv run scripts/crop_dataset.py web-test-set          # only verified records; keeps each record's "defect"
-uv run scripts/01_sha256.py --input data/cropped --output data/web_test/cleaned_sha --only web-test-set
-uv run scripts/02_phash.py --input data/web_test/cleaned_sha --output data/web_test/cleaned_phash --threshold 1
-uv run scripts/03_laplacian.py --input data/web_test/cleaned_phash --output data/web_test/cleaned_final --threshold 40
+uv run scripts/01_sha256.py --input data/cropped --output data/work/web-test-set/cleaned_sha --only web-test-set
+uv run scripts/02_phash.py --input data/work/web-test-set/cleaned_sha --output data/work/web-test-set/cleaned_phash --threshold 1
+uv run scripts/03_laplacian.py --input data/work/web-test-set/cleaned_phash --output data/work/web-test-set/cleaned_final --threshold 40
 ```
+
+Then copy `web-test-set.ndjson` and the `web-test-set/` folder from `data/work/web-test-set/cleaned_final/` into `data/cleaned_final/`, and the audit files into `data/reports/web-test-set/`.
 
 | Stage | Defective | Normal | Total |
 |---|---|---|---|
@@ -255,7 +259,7 @@ uv run scripts/03_laplacian.py --input data/web_test/cleaned_phash --output data
 | After pHash (threshold 1) | 84 | 247 | 331 |
 | After Laplacian (threshold 40) | **84** | **245** | **329** |
 
-Final set: `data/web_test/cleaned_final/web-test-set.ndjson` (every record carries `"defect": true|false`, split `test`). The two blurry crops removed were both normal balls.
+Final set: `data/cleaned_final/web-test-set.ndjson` (every record carries `"defect": true|false`, split `test`). The two blurry crops removed were both normal balls.
 
 **Overlap with training data:** every final web crop was compared by pHash with all 2,731 training crops in `data/cleaned_final/`. The closest pair was at Hamming distance 2 and is a different ball (plain white balls look alike after masking); the next closest are at 4 or more. No training images leak into the web test set.
 
