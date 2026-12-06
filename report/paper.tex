@@ -91,17 +91,12 @@
 %\footnotetext{hi}
 
 \begin{abstract} 
-Worn golf balls fly less predictably, but public golf ball images show almost only normal balls, so a
-defect classifier cannot be trained directly. We treat wear detection as unsupervised anomaly detection:
+We treat wear detection of golf balls as unsupervised anomaly detection:
 models learn from normal balls only and flag balls that depart from them. From three public detection
-datasets we build a cleaned set of 2,731 grayscale ball crops, and we evaluate on held-out balls with heavy
-synthetic damage. We compare three approaches: PatchCore with an ImageNet-pretrained backbone; a frozen,
-pretrained ViTMAE-Large encoder with finetuned decoders that vary attention (bidirectional, prefix-causal,
-convolutional), depth and initialization; and a 13.9M-parameter convolutional autoencoder tuned with a
+datasets, we built a cleaned set of 2,731 grayscale ball crops and evaluated on held-out balls with
+synthetic defects. We evaluated three approaches: (1) PatchCore~\citep{roth2022patchcore} with an ImageNet-pretrained backbone, (2) a frozen, pretrained ViTMAE-Large~\citep{he2022mae} encoder with finetuned decoders that vary attention, depth, and initialization, and (3) a 13.9M-parameter convolutional autoencoder tuned via
 Bayesian hyperparameter sweep. All three reach 0.98--0.99 test AUROC, and the small autoencoder matches the
-pretrained models with about 24 times fewer parameters than ViTMAE and no memory bank. Within ViTMAE, decoder
-depth and attention pattern make no measurable difference. We also find that the synthetic defects are too
-easy to rank methods, and that a high AUROC does not guarantee a well-calibrated detection threshold.
+pretrained models with about 24 times fewer parameters than ViTMAE and no memory bank.
 \end{abstract} 
 
 \section{Introduction}
@@ -155,20 +150,19 @@ and the patch features collected to build it, grow with the training set.
 All models share the same input. Every bounding box in the source datasets yields one crop: the box is
 expanded to a square around its center, converted to grayscale and resized to $128{\times}128$. Pixels
 outside the ball's circle are set to black, and losses and anomaly scores are computed on ball pixels
-only. Every model is trained, or fitted, on normal balls only. At test time it produces a per-pixel
+only. Every model is trained on normal balls only. At test time, models produce a per-pixel
 anomaly map, and we reduce the map to one score per ball in two ways: the \emph{mean} over the ball, and
 the \emph{peak}, the maximum of the map after a $9{\times}9$ box blur. The peak score targets small,
 localized damage that the mean would dilute. For the two reconstruction models, the anomaly map is the
 squared error or one minus the local SSIM between the input and its reconstruction.
 
 \subsection{Data}
-We combine three public golf ball detection datasets, one from
+We combine three public golf ball object detection datasets, one from
 Roboflow\footnote{\url{https://universe.roboflow.com/young-jin-park-6vhep/golf-ball-5sqna}} and two from
-Ultralytics\footnote{\url{https://platform.ultralytics.com/xu-wen/datasets/golf-ball-detection}}\textsuperscript{,}\footnote{\url{https://platform.ultralytics.com/shark-heron/datasets/golf-ball}},
-3,237 images in all. Every ball in them is normal. Cropping every box of at least 32 pixels yields 4,320
-crops, many of them duplicate or blurry video frames. A three-stage cleaning pipeline removes them: SHA-256
+Ultralytics\footnote{\url{https://platform.ultralytics.com/xu-wen/datasets/golf-ball-detection}}\textsuperscript{,}\footnote{\url{https://platform.ultralytics.com/shark-heron/datasets/golf-ball}}, totaling 3,237 images. Every ball is defect-free. After cropping every box of at least 32 pixels we obtain 4,320
+crops, many of them duplicate or from blurry video frames. A three-stage cleaning pipeline removes them: SHA-256
 hashes drop byte-identical crops; 64-bit perceptual hashes group near-duplicates (Hamming distance at most 1),
-and only the sharpest crop of each group is kept; and crops whose Laplacian variance inside the ball falls
+and only the sharpest crop of each group is kept. Crops whose Laplacian variance inside the ball falls
 below 40 are dropped as blurry. This leaves 2,731 crops, 63\% of the original. We keep each dataset's own
 train/validation/test split, giving 2,088 training, 402 validation and 241 test crops. All three splits
 contain normal balls only; Section~\ref{sec:experiment} describes how we add synthetic damage to the test
@@ -227,7 +221,7 @@ varied.
 
 \section{Experiment}
 \label{sec:experiment}
-\textbf{Splits.} Every model is trained, or fitted, on the 2,088 normal training crops of the cleaned set.
+\textbf{Splits.} Every model is trained on the 2,088 normal training crops of the cleaned set.
 The 402 normal validation crops are used for early stopping and for setting detection thresholds, and the
 241 normal test crops are used only for the final evaluation. We keep each source dataset's original split,
 so near-identical frames from one video can still fall into different splits.
@@ -235,7 +229,7 @@ so near-identical frames from one video can still fall into different splits.
 \textbf{Defect test set.} We had no images of real worn balls when we ran these experiments, so we paint
 synthetic damage onto a copy of every normal test ball: several scratches, jagged cracks, gouges, noisy
 scuff patches and black broken-off chunks. The damage is deterministic, so every model is scored on the same
-241 normal and 241 damaged balls. It is also deliberately heavy, and so much easier to detect than real wear
+241 normal and 241 damaged balls. It is also deliberately heavy and much easier to detect than real wear
 (Section~\ref{sec:discussion}).
 
 \textbf{Metrics.} Each model gives one score per ball (Section~\ref{sec:proposed_method}). We report the
@@ -244,14 +238,40 @@ measure one realistic operating point, we set a threshold at the 95th percentile
 validation balls, chosen without test data and aiming for 5\% false alarms. At that threshold we report the
 share of damaged test balls \emph{caught} and the share of normal test balls wrongly \emph{flagged}. For the
 reconstruction models we compute all of these for the four scores: MSE or $1-$SSIM, each as a mean or a
-peak. SSIM needs a reference point here: even an untrained, randomly initialized autoencoder reaches 0.987
+peak. SSIM results can be misleading: even an untrained, randomly initialized autoencoder reaches 0.987
 SSIM-peak AUROC, because the flat black chunks have no local variance, which SSIM penalizes whatever the
 reconstruction. We therefore compare models mainly on the MSE scores.
 
-\textbf{Runs.} For the small autoencoder, the sweep sampled bottleneck sizes 16--256, widths 16--64, batch or
-no normalization, ReLU or LeakyReLU, MSE or L1 loss, learning rates $10^{-4}$--$10^{-2}$, weight decay
-$10^{-7}$--$10^{-3}$, batch sizes 32--128 and augmentation on or off. Each trial trained for up to 40 epochs,
-with Hyperband stopping weak trials early.
+\begin{table}[t]
+\caption{Search space of the small autoencoder's Bayesian sweep, and the best configuration found. Learning
+rate and weight decay are sampled log-uniformly.}
+\label{tab:sweep}
+\vskip 0.1in
+\begin{center}
+\begin{small}
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{lll}
+\hline
+Hyperparameter & Values searched & Best \\
+\hline
+Bottleneck $z$ & 16, 32, 64, 128, 256 & 128 \\
+Base width & 16, 32, 64 & 64 \\
+Normalization & batch norm, none & none \\
+Activation & ReLU, LeakyReLU & LeakyReLU \\
+Loss & MSE, L1 & MSE \\
+Learning rate & $10^{-4}$--$10^{-2}$ & $5.7\times10^{-4}$ \\
+Weight decay & $10^{-7}$--$10^{-3}$ & $1.8\times10^{-5}$ \\
+Batch size & 32, 64, 128 & 32 \\
+Augmentation & on, off & on \\
+\hline
+\end{tabular}
+\end{small}
+\end{center}
+\vskip -0.1in
+\end{table}
+
+\textbf{Runs.} For the small autoencoder, the sweep searched the space in Table~\ref{tab:sweep}. Each trial
+trained for up to 40 epochs, with Hyperband stopping weak trials early.
 % TODO: number of sweep trials (wandb sweep xb8exdu5)
 The sweep minimizes validation reconstruction error, which does not measure detection, so we scored the best
 configuration with the detection metrics afterwards. For ViTMAE, we score the pretrained decoder without any
