@@ -241,9 +241,8 @@ sigmoid. The bottleneck is far smaller than the 16,384 input pixels, so the mode
 through and has to learn what a normal ball looks like. The model has 13.9M parameters and is trained with
 masked MSE on ball pixels. We chose its configuration with a Bayesian hyperparameter sweep in Weights \&
 Biases~\citep{wandb}, minimizing validation reconstruction error. The search covered bottleneck size,
-width, normalization, activation, loss, learning rate, weight decay, batch size and augmentation. The best
-configuration uses no normalization, LeakyReLU activations, MSE loss, a learning rate of about
-$5.7\times10^{-4}$ and batch size 32. During training, balls are randomly flipped and their brightness is
+width, normalization, activation, loss, learning rate, weight decay, batch size and augmentation
+(Table~\ref{tab:sweep} gives the values and the best configuration). During training, balls are randomly flipped and their brightness is
 varied.
 
 \section{Experiment}
