@@ -8,7 +8,7 @@ import torch.nn.functional as F
 from PIL import Image
 from torch.utils.data import DataLoader
 
-from golf.dataset import Defective, golf_balls
+from golf.dataset import Defective, golf_balls, web_test
 
 
 def score(x, y, m):
@@ -55,11 +55,19 @@ def auroc(normal, defect):
     return ((d > 0).float() + 0.5 * (d == 0).float()).mean().item()
 
 
-def evaluate(model, dev):
+def evaluate(model, dev, web=False):
     """Print test AUROC and detection rates; thresholds come from the (all-normal) val split.
+    Test set: normal test balls vs their synthetic Defective copies, or with web=True the real
+    web test set (its normal vs defective balls).
     Returns them as {"<score>/auroc", "/threshold", "/caught", "/flagged"} for logging."""
-    val, test = golf_balls("val"), golf_balls("test")
-    sv, s0, s1 = scores(model, val, dev), scores(model, test, dev), scores(model, Defective(test), dev)
+    sv = scores(model, golf_balls("val"), dev)
+    if web:
+        ds = web_test()
+        s = scores(model, ds, dev)
+        s0, s1 = [t[~ds.defect] for t in s], [t[ds.defect] for t in s]
+    else:
+        test = golf_balls("test")
+        s0, s1 = scores(model, test, dev), scores(model, Defective(test), dev)
     out = {}
     for i, name in enumerate(NAMES):
         thr = sv[i].quantile(0.95).item()  # targets a 5% false-alarm rate

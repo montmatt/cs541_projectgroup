@@ -269,6 +269,10 @@ wandb with `uv run scripts/vitmae/grid_results.py [--field caught|flagged|thresh
 
 **Caveat:** the heavy synthetic defects are easy for SSIM peak. An *untrained*, randomly initialized conv AE already gets 0.987 SSIM-peak AUROC, because flat black chunks have no local variance. Compare SSIM numbers against that floor, or against subtler defects.
 
+## Real defects: web test set
+
+All models were also scored on the 188 real web crops (84 defective, 104 normal). The synthetic results don't fully transfer: the paper's headline scores drop from 0.95–0.99 to 0.70–0.82 AUROC (PatchCore's map mean is best at 0.905), and at the validation threshold the models catch at most 29% of real defects. Note: balls with excessive logos and prints were excluded because prints weren't explicitly included in the training data. Full tables, failure examples and caveats: [`docs/WEB_TEST_RESULTS.md`](docs/WEB_TEST_RESULTS.md). Scripts in [`scripts/web_test/`](scripts/web_test); one checkpoint: `uv run scripts/evaluate.py <ckpt> [--mae] --web`.
+
 ## Setup
 
 This project uses uv.

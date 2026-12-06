@@ -21,12 +21,15 @@ NAMES = ["golf-ball-roboflow", "golf-ball-detection", "golf-ball"]  # all normal
 class GolfBalls(Dataset):
     def __init__(self, name, split, augment=False):
         _, recs = load_ndjson(CLEANED / f"{name}.ndjson")
-        imgs, masks = [], []
+        imgs, masks, self.files, self.defect = [], [], [], []
         for r in (r for r in recs if r["split"] == split):
+            self.files.append(r["file"])
+            self.defect.append(r.get("defect", False))
             im = open_image(r, CLEANED).convert("L")
             imgs.append(torch.from_numpy(np.asarray(im, dtype="float32") / 255)[None])
             masks.append(torch.from_numpy(circle_mask(r["annotations"]["boxes"][0], im.width)).float()[None])
         self.imgs, self.masks, self.augment = torch.stack(imgs), torch.stack(masks), augment
+        self.defect = torch.tensor(self.defect)
 
     def __len__(self):
         return len(self.imgs)
@@ -43,6 +46,12 @@ class GolfBalls(Dataset):
 
 def golf_balls(split, augment=False):
     return ConcatDataset([GolfBalls(n, split, augment) for n in NAMES])
+
+
+def web_test():
+    """The real web test set (data/cleaned_final/web-test-set.ndjson): `.defect` is a bool tensor
+    per ball (True = real damage), `.files` the crop paths."""
+    return GolfBalls("web-test-set", "test")
 
 
 def add_defect(img, mask, rng=random, gen=None):

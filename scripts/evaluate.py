@@ -7,6 +7,7 @@ uv run scripts/evaluate.py checkpoints/best.pt --config configs/best.json   # mo
 The model flags must match how the checkpoint was trained (sweep runs: see the run's config).
 uv run scripts/evaluate.py checkpoints/mae_vit_d8_pretrained.pt --mae [--eval-mask keep|hide]
 uv run scripts/evaluate.py --mae                                  # original pretrained decoder, zero-shot
+uv run scripts/evaluate.py <ckpt> [--mae] --web                   # real web test set instead
 uv run scripts/evaluate.py <ckpt> [--mae] --preview mae_preview.png [--n 8]   # also save a grid
 """
 import argparse
@@ -28,6 +29,7 @@ def main():
     p.add_argument("--norm", default="batch", choices=["batch", "none"])
     p.add_argument("--act", default="relu", choices=["relu", "leaky"])
     p.add_argument("--config", help="JSON with z/base/norm/act (e.g. configs/best.json); overrides those flags")
+    p.add_argument("--web", action="store_true", help="test on the real web test set instead of synthetic defects")
     p.add_argument("--preview", metavar="PNG", help="also save a grid: normal / recon / defective / recon")
     p.add_argument("--n", type=int, default=8, help="balls in the --preview grid")
     a = p.parse_args()
@@ -46,7 +48,7 @@ def main():
         model = AE(a.z, a.base, a.norm, a.act)
         model.load_state_dict(torch.load(a.checkpoint, map_location="cpu"))
     model.to(dev)
-    evaluate(model, dev)
+    evaluate(model, dev, a.web)
     if a.preview:
         make_grid(model, dev, a.n).save(a.preview)
         print(f"saved {a.preview}")
