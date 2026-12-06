@@ -49,7 +49,7 @@ def main():
             out.write(json.dumps(header, ensure_ascii=False, separators=(",", ":")) + "\n")
             for rec in images:
                 boxes = rec.get("annotations", {}).get("boxes", [])
-                if not boxes:
+                if not boxes or rec.get("verified") is False:  # web-test-set: skip rejected images
                     continue
                 try:
                     img = open_image(rec, RAW).convert("L")  # grayscale
@@ -84,6 +84,7 @@ def main():
                     out.write(json.dumps({"type": "image", "file": rel.as_posix(),
                                           "width": crop.width, "height": crop.height,
                                           "split": rec["split"],
+                                          **({"defect": rec["defect"]} if "defect" in rec else {}),
                                           "annotations": {"boxes": [box]}},
                                          ensure_ascii=False, separators=(",", ":")) + "\n")
                     kept += 1

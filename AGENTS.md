@@ -42,6 +42,8 @@ Same layout/NDJSON format as `data/cropped/` (128×128 masked grayscale crops, o
 2. `scripts/02_phash.py` — greedy 64-bit pHash grouping, **`--threshold 1`** (Hamming distance); keeps the sharpest image per group (mask-aware Laplacian variance). Fully automatic.
 3. `scripts/03_laplacian.py` — drops blurry crops, **`--threshold 40`** (provisional); without `--threshold` it only writes `laplacian_scores.csv`.
 
+Web test set: the same steps run separately into `data/web_test/{cleaned_sha,cleaned_phash,cleaned_final}` (`crop_dataset.py web-test-set` crops only `verified` records and keeps `defect`; `01_sha256.py --only web-test-set`) → **329 crops (84 defective / 245 normal)** in `data/web_test/cleaned_final/web-test-set.ndjson`; no pHash overlap with the training crops (commands in `data/DATA_CLEANING.md` §10).
+
 `scripts/cleaning_common.py` has the shared NDJSON/copy helpers. Caveats: splits aren't re-balanced and near-identical frames may still straddle splits (leakage); see `data/DATA_CLEANING.md`.
 
 ## Scripts

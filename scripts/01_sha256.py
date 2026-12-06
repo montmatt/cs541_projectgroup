@@ -1,6 +1,7 @@
 """Remove byte-identical golf-ball images, preserving NDJSON metadata and folders.
 
 Example: uv run python scripts/01_sha256.py --input data/cropped --output data/cleaned_sha
+Web test set: add --only web-test-set and write to data/web_test/cleaned_sha.
 """
 import argparse
 import hashlib
@@ -20,9 +21,13 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--input', default='data/cropped')
     parser.add_argument('--output', default='data/cleaned_sha')
+    parser.add_argument('--only', nargs='+', metavar='NAME',
+                        help='Only these datasets (e.g. web-test-set), by NDJSON stem')
     args = parser.parse_args()
     source, output = parse_dirs(args)
     datasets = read_datasets(source)
+    if args.only:
+        datasets = [d for d in datasets if d[0].removesuffix('.ndjson') in args.only]
     seen = {}
     removed = set()
     duplicates = []

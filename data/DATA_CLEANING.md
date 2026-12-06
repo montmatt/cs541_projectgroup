@@ -236,3 +236,27 @@ The cleaning pipeline reduced the original 4,320 cropped golf ball images to **2
 The final configuration prioritizes removing highly redundant and potentially low-quality examples while preserving more variation than the initial pHash threshold of `2`.
 
 The resulting dataset is compatible with the project's PyTorch dataset loader and has passed its basic loading and masking checks. Further experiments are needed to determine whether the cleaning pipeline improves the MAE's anomaly-detection performance.
+
+## 10. Web Test Set (`data/web_test/`)
+
+The web-sourced test set (`data/raw/web-test-set.ndjson`: real defective balls and normal balls with and without logos/prints) goes through the same steps, kept separate from the training data so neither set can remove images from the other:
+
+```bash
+uv run scripts/crop_dataset.py web-test-set          # only verified records; keeps each record's "defect"
+uv run scripts/01_sha256.py --input data/cropped --output data/web_test/cleaned_sha --only web-test-set
+uv run scripts/02_phash.py --input data/web_test/cleaned_sha --output data/web_test/cleaned_phash --threshold 1
+uv run scripts/03_laplacian.py --input data/web_test/cleaned_phash --output data/web_test/cleaned_final --threshold 40
+```
+
+| Stage | Defective | Normal | Total |
+|---|---|---|---|
+| Cropped (verified balls) | 84 | 247 | 331 |
+| After SHA-256 | 84 | 247 | 331 |
+| After pHash (threshold 1) | 84 | 247 | 331 |
+| After Laplacian (threshold 40) | **84** | **245** | **329** |
+
+Final set: `data/web_test/cleaned_final/web-test-set.ndjson` (every record carries `"defect": true|false`, split `test`). The two blurry crops removed were both normal balls.
+
+**Overlap with training data:** every final web crop was compared by pHash with all 2,731 training crops in `data/cleaned_final/`. The closest pair was at Hamming distance 2 and is a different ball (plain white balls look alike after masking); the next closest are at 4 or more. No training images leak into the web test set.
+
+**Caveat:** a few normal crops are loose boxes that are mostly grass or background around a small ball.
