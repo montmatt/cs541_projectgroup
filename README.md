@@ -88,6 +88,10 @@ Overleaf compiles with its own TeX Live version, so glance at its preview after 
   - Classes `New golf` / `old  golf`, but all images are normal balls (no defects).
   - Imported as one dataset with train/validation/test splits in JSON.
   - Images downloaded by [`scripts/download_images.py`](scripts/download_images.py) into [`data/raw/golf-ball-original`](data/raw/golf-ball-original); `file` points there and the (expiring) `url` is kept.
+- [`data/raw/golf-ball-defects.ndjson`](data/raw/golf-ball-defects.ndjson) = defective balls (work in progress, test split only)
+  - Source: web image search ("broken golf ball" etc.); URLs listed in [`data/raw/golf-ball-defects-urls.txt`](data/raw/golf-ball-defects-urls.txt).
+  - [`scripts/fetch_defects.py`](scripts/fetch_defects.py) downloads them into `data/raw/golf-ball-defects-original/test/` and auto-boxes the ball (Hough circle).
+  - Verify each image and box with `uv run scripts/review_defects.py` (http://127.0.0.1:8765): Y/N sets the record's `verified` field, drag to redraw the box, Shift+drag to add a box for another ball.
 
 All three datasets contain only normal balls. The goal is an autoencoder trained on normal balls that fails to reconstruct damaged ones.
 
