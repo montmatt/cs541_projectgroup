@@ -49,7 +49,8 @@ def main():
             out.write(json.dumps(header, ensure_ascii=False, separators=(",", ":")) + "\n")
             for rec in images:
                 boxes = rec.get("annotations", {}).get("boxes", [])
-                if not boxes or rec.get("verified") is False:  # web-test-set: skip rejected images
+                web = "defect" in rec  # web-test-set: crop only images reviewed and approved
+                if not boxes or (web and rec.get("verified") is not True):
                     continue
                 try:
                     img = open_image(rec, RAW).convert("L")  # grayscale

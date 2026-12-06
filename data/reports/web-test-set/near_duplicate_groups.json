@@ -2,8 +2,8 @@
   "threshold": 1,
   "method": "greedy_anchor_keep_sharpest",
   "sharpness_margin": 5,
-  "total_input_images": 331,
-  "total_kept_images": 331,
+  "total_input_images": 190,
+  "total_kept_images": 190,
   "total_removed_images": 0,
   "groups": []
 }

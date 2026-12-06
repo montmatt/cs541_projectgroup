@@ -241,7 +241,7 @@ The resulting dataset is compatible with the project's PyTorch dataset loader an
 
 ## 10. Web Test Set (`data/cleaned_final/web-test-set.ndjson`)
 
-The web-sourced test set (`data/raw/web-test-set.ndjson`: real defective balls and normal balls with and without logos/prints) goes through the same steps, kept separate from the training data so neither set can remove images from the other:
+The web-sourced test set (`data/raw/web-test-set.ndjson`: real defective balls and normal balls, mostly plain) goes through the same steps, kept separate from the training data so neither set can remove images from the other:
 
 ```bash
 uv run scripts/data/crop_dataset.py web-test-set          # only verified records; keeps each record's "defect"
@@ -254,12 +254,12 @@ Then copy `web-test-set.ndjson` and the `web-test-set/` folder from `data/work/w
 
 | Stage | Defective | Normal | Total |
 |---|---|---|---|
-| Cropped (verified balls) | 84 | 247 | 331 |
-| After SHA-256 | 84 | 247 | 331 |
-| After pHash (threshold 1) | 84 | 247 | 331 |
-| After Laplacian (threshold 40) | **84** | **245** | **329** |
+| Cropped (verified balls) | 84 | 106 | 190 |
+| After SHA-256 | 84 | 106 | 190 |
+| After pHash (threshold 1) | 84 | 106 | 190 |
+| After Laplacian (threshold 40) | **84** | **104** | **188** |
 
-Final set: `data/cleaned_final/web-test-set.ndjson` (every record carries `"defect": true|false`, split `test`). The two blurry crops removed were both normal balls.
+Final set: `data/cleaned_final/web-test-set.ndjson` (every record carries `"defect": true|false`, split `test`). The two blurry crops removed were both normal balls. Balls with excessive logos and prints were excluded because prints weren't explicitly included in the training data (`docs/WEB_TEST_RESULTS.md`).
 
 **Overlap with training data:** every final web crop was compared by pHash with all 2,731 training crops in `data/cleaned_final/`. The closest pair was at Hamming distance 2 and is a different ball (plain white balls look alike after masking); the next closest are at 4 or more. No training images leak into the web test set.
 

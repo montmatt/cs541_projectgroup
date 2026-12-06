@@ -21,8 +21,9 @@ NAME = "web-test-set"
 NDJSON = RAW / f"{NAME}.ndjson"
 HEADER = {"type": "dataset", "task": "detect", "name": NAME,
           "description": "Test-only web images of golf balls for real-defect evaluation: defective balls (broken, "
-                         "cracked, scuffed, dirty, muddy) and normal balls (plain and with logos, text, numbers or "
-                         "prints) from the same kind of sources. Each record has defect: true|false and verified: "
+                         "cracked, scuffed, dirty, muddy) and normal balls (mostly plain, some with ordinary brand text; balls "
+                         "with excessive logos and prints were excluded because prints weren't explicitly included in "
+                         "the training data) from the same kind of sources. Each record has defect: true|false and verified: "
                          "true|false (manually reviewed; false = rejected, keep only verified). Boxes auto-detected, "
                          "then checked in review_web_test.py.",
           "class_names": {"0": "Golf-ball"}}
