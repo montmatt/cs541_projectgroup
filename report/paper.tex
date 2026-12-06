@@ -97,7 +97,38 @@ datasets, we built a cleaned set of 2,731 grayscale ball crops and evaluated on 
 synthetic defects. We evaluated three approaches: (1) PatchCore~\citep{roth2022patchcore} with an ImageNet-pretrained backbone, (2) a frozen, pretrained ViTMAE-Large~\citep{he2022mae} encoder with finetuned decoders that vary attention, depth, and initialization, and (3) a 13.9M-parameter convolutional autoencoder tuned via
 Bayesian hyperparameter sweep. All three reach 0.98--0.99 test AUROC, and the small autoencoder matches the
 pretrained models with about 24 times fewer parameters than ViTMAE and no memory bank.
-\end{abstract} 
+\end{abstract}
+
+% ===================== TEAM REVIEW BOX: DELETE BEFORE SUBMISSION =====================
+\noindent\fbox{\parbox{\dimexpr\columnwidth-2\fboxsep-2\fboxrule}{\small
+\textbf{TEAM REVIEW: are all models evaluated the same way? (delete before submission)}
+\begin{enumerate}\setlength{\itemsep}{1pt}\setlength{\leftmargin}{1em}
+\item \textbf{Same defect set in Table~\ref{tab:main}?} ViTMAE-L and the small AE were scored on
+  \texttt{golf\_dataset.Defective} on \texttt{main} (heavy, no size setting). PatchCore's 0.985 / 86\% / 3\%
+  comes from \texttt{patchcore.py} on the \texttt{patchcore-implementation} branch, which scores the heavy set
+  \emph{and} sizes 1--5 of a separate size-scaled generator. Its size 5 is not the heavy set: a clamping
+  quirk makes its cracks run only down and to the right. Confirm which set the 0.985 is from.
+\item \textbf{Defect severity is uneven.} The small AE (\texttt{basic-autoencoder} branch,
+  \texttt{plot\_sizes.py}), PatchCore and ViTMAE-Base (\texttt{patchcore-implementation} branch) were scored
+  at sizes 1--5. The ViTMAE-L grid in this paper was scored only on the heavy set. Either score the
+  ViTMAE-L checkpoints (on Hugging Face, no retraining) at sizes 1--5 and add a severity plot for all three,
+  or keep severity out of the results (it is listed as future work now).
+\item \textbf{Small AE numbers.} The paper uses \texttt{main}'s README: 0.983 / 0.978 on the heavy set. The
+  \texttt{basic-autoencoder} branch reports 0.960 / 0.968 at size 3 and edits \texttt{configs/best.json}.
+  Confirm both refer to the same checkpoint. That README also says all 40 sweep checkpoints were
+  scored, so the sweep likely had 40 trials.
+\item \textbf{PatchCore settings and score.} Coreset 1\% or 10\%? fp32 at 256\,px, or fp16 at 224\,px
+  (needed on a 12\,GB GPU)? Is the reported score anomalib's ball score or the map peak? The script
+  logs both; the map mean/peak would fill Table~\ref{tab:main}'s MSE-style columns.
+\item \textbf{ViTMAE-Base.} \texttt{train\_vitmae\_base.py} and \texttt{eval\_vitmae.py} (patchcore branch)
+  evaluate a ViT-Base MAE, and slide 9's figure is labeled ``ViTMAE-Base''. The paper covers only ViT-L.
+  Include Base, or relabel the figure if it is reused?
+\item \textbf{Scuff grain seeding.} The ViTMAE-L and small-AE numbers predate commit \texttt{4d88310}
+  (Dec 1), which seeded the scuff noise in \texttt{Defective}; PatchCore's run is after it. Expect only
+  small jitter, but re-scoring would make Table~\ref{tab:main} exactly comparable.
+\end{enumerate}}}
+\vskip 0.1in
+% =====================================================================================
 
 \section{Introduction}
 A golf ball's surface is engineered: its dimple pattern sets the lift and drag the ball experiences in
