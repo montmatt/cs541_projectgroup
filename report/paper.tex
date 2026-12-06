@@ -166,7 +166,7 @@ and only the sharpest crop of each group is kept. Crops whose Laplacian variance
 below 40 are dropped as blurry. This leaves 2,731 crops, 63\% of the original. We keep each dataset's own
 train/validation/test split, giving 2,088 training, 402 validation and 241 test crops. All three splits
 contain normal balls only; Section~\ref{sec:experiment} describes how we add synthetic damage to the test
-balls for evaluation.  % TODO: unsure if this is how our data actually breaks out and is evaluated
+balls for evaluation.
 
 \subsection{Baseline: PatchCore}
 We use PatchCore as a feature-based baseline, run through the anomalib library~\citep{akcay2022anomalib},
@@ -230,7 +230,7 @@ so near-identical frames from one video can still fall into different splits.
 synthetic damage onto a copy of every normal test ball: several scratches, jagged cracks, gouges, noisy
 scuff patches and black broken-off chunks. The damage is deterministic, so every model is scored on the same
 241 normal and 241 damaged balls. It is also deliberately heavy and much easier to detect than real wear
-(Section~\ref{sec:discussion}).  % TODO: need to review this. I thought we only tested on the set of 20
+(Section~\ref{sec:discussion}).
 
 \textbf{Metrics.} Each model gives one score per ball (Section~\ref{sec:proposed_method}). We report the
 test AUROC, the probability that a damaged ball scores higher than a normal one, which needs no threshold. To
@@ -242,10 +242,36 @@ peak. SSIM results can be misleading: even an untrained, randomly initialized au
 SSIM-peak AUROC, because the flat black chunks have no local variance, which SSIM penalizes whatever the
 reconstruction. We therefore compare models mainly on the MSE scores.
 
-\textbf{Runs.} For the small autoencoder, the sweep sampled bottleneck sizes 16--256, widths 16--64, batch or
-no normalization, ReLU or LeakyReLU, MSE or L1 loss, learning rates $10^{-4}$--$10^{-2}$, weight decay
-$10^{-7}$--$10^{-3}$, batch sizes 32--128 and augmentation on or off. Each trial trained for up to 40 epochs,
-with Hyperband stopping weak trials early.
+\begin{table}[t]
+\caption{Search space of the small autoencoder's Bayesian sweep, and the best configuration found. Learning
+rate and weight decay are sampled log-uniformly.}
+\label{tab:sweep}
+\vskip 0.1in
+\begin{center}
+\begin{small}
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{lll}
+\hline
+Hyperparameter & Values searched & Best \\
+\hline
+Bottleneck $z$ & 16, 32, 64, 128, 256 & 128 \\
+Base width & 16, 32, 64 & 64 \\
+Normalization & batch norm, none & none \\
+Activation & ReLU, LeakyReLU & LeakyReLU \\
+Loss & MSE, L1 & MSE \\
+Learning rate & $10^{-4}$--$10^{-2}$ & $5.7\times10^{-4}$ \\
+Weight decay & $10^{-7}$--$10^{-3}$ & $1.8\times10^{-5}$ \\
+Batch size & 32, 64, 128 & 32 \\
+Augmentation & on, off & on \\
+\hline
+\end{tabular}
+\end{small}
+\end{center}
+\vskip -0.1in
+\end{table}
+
+\textbf{Runs.} For the small autoencoder, the sweep searched the space in Table~\ref{tab:sweep}. Each trial
+trained for up to 40 epochs, with Hyperband stopping weak trials early.
 % TODO: number of sweep trials (wandb sweep xb8exdu5)
 The sweep minimizes validation reconstruction error, which does not measure detection, so we scored the best
 configuration with the detection metrics afterwards. For ViTMAE, we score the pretrained decoder without any
