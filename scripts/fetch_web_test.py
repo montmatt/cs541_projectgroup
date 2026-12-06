@@ -1,8 +1,9 @@
-"""Download web images of defective golf balls (one URL per line in a text file) into
-data/raw/golf-ball-defects-original/test/ and append records to data/raw/golf-ball-defects.ndjson,
-each with an auto-detected ball box (largest Hough circle). Re-encodes every image to JPEG.
-Already-listed URLs are skipped. Verify the results with scripts/review_defects.py.
-Run: uv run scripts/fetch_defects.py [data/raw/golf-ball-defects-urls.txt]
+"""Download web images of golf balls into data/raw/web-test-set-original/test/ and append records to
+data/raw/web-test-set.ndjson, each with "defect" set by which URL list it came from
+(web-test-set-urls-defect.txt / web-test-set-urls-clean.txt, one URL per line) and an auto-detected
+ball box (largest Hough circle). Re-encodes every image to JPEG. Already-listed URLs are skipped.
+Verify the new records with scripts/review_web_test.py.
+Run: uv run scripts/fetch_web_test.py
 """
 import hashlib
 import io
@@ -16,11 +17,14 @@ from PIL import Image
 
 from common import RAW, load_ndjson
 
-NAME = "golf-ball-defects"
+NAME = "web-test-set"
 NDJSON = RAW / f"{NAME}.ndjson"
 HEADER = {"type": "dataset", "task": "detect", "name": NAME,
-          "description": "Web images of defective golf balls (broken, cracked, scuffed, dirty, muddy); "
-                         "test-only defect set. Boxes auto-detected, then checked in review_defects.py.",
+          "description": "Test-only web images of golf balls for real-defect evaluation: defective balls (broken, "
+                         "cracked, scuffed, dirty, muddy) and normal balls (plain and with logos, text, numbers or "
+                         "prints) from the same kind of sources. Each record has defect: true|false and verified: "
+                         "true|false (manually reviewed; false = rejected, keep only verified). Boxes auto-detected, "
+                         "then checked in review_web_test.py.",
           "class_names": {"0": "Golf-ball"}}
 UA = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130 Safari/537.36"
 
@@ -43,13 +47,14 @@ def detect_box(img):
 
 
 def main():
-    urls = [u.strip() for u in open(sys.argv[1] if len(sys.argv) > 1 else RAW / f"{NAME}-urls.txt") if u.strip()]
+    urls = [(u.strip(), defect) for defect in (True, False)
+            for u in open(RAW / f"{NAME}-urls-{'defect' if defect else 'clean'}.txt") if u.strip()]
     header, recs = load_ndjson(NDJSON) if NDJSON.exists() else (HEADER, [])
     seen = {r["url"] for r in recs}
     out = RAW / f"{NAME}-original" / "test"
     out.mkdir(parents=True, exist_ok=True)
     new = []
-    for url in urls:
+    for url, defect in urls:
         if url in seen:
             continue
         try:
@@ -62,10 +67,10 @@ def main():
         rel = f"{NAME}-original/test/{hashlib.sha1(url.encode()).hexdigest()[:12]}.jpg"
         img.save(RAW / rel, quality=95)
         new.append({"type": "image", "file": rel, "url": url, "width": img.width, "height": img.height,
-                     "split": "test", "annotations": {"boxes": [detect_box(img)]}})
+                     "split": "test", "defect": defect, "annotations": {"boxes": [detect_box(img)]}})
         seen.add(url)
         print(f"ok {rel} {img.size}")
-    # re-read so answers saved in review_defects.py during the download aren't overwritten
+    # re-read so answers saved in review_web_test.py during the download aren't overwritten
     header, recs = load_ndjson(NDJSON) if NDJSON.exists() else (HEADER, [])
     recs += [r for r in new if r["url"] not in {x["url"] for x in recs}]
     NDJSON.write_text("".join(json.dumps(l, ensure_ascii=False, separators=(",", ":")) + "\n"

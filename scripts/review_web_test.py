@@ -1,8 +1,8 @@
-"""Local web app to verify data/raw/golf-ball-defects.ndjson: shows each image with its box,
+"""Local web app to verify data/raw/web-test-set.ndjson: shows each image with its box,
 Yes/No (keys Y/N) sets the record's "verified" field, drag on the image to redraw the box,
 Shift+drag to add a box for another ball.
 Every answer is written straight back to the NDJSON.
-Run: uv run scripts/review_defects.py [--port 8765]  then open http://127.0.0.1:8765
+Run: uv run scripts/review_web_test.py [--port 8765]  then open http://127.0.0.1:8765
 """
 import json
 import sys
@@ -10,11 +10,11 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 from common import RAW, load_ndjson
 
-NAME = "golf-ball-defects"
+NAME = "web-test-set"
 NDJSON = RAW / f"{NAME}.ndjson"
 IMG_DIR = (RAW / f"{NAME}-original").resolve()
 
-PAGE = """<!doctype html><html><head><meta charset="utf-8"><title>Defect review</title><style>
+PAGE = """<!doctype html><html><head><meta charset="utf-8"><title>Web test set review</title><style>
 body{margin:0;font:15px system-ui;background:#111;color:#eee;display:flex;flex-direction:column;align-items:center}
 header{padding:10px;display:flex;gap:16px;align-items:center}
 #wrap{position:relative;user-select:none;cursor:crosshair;line-height:0}
@@ -23,9 +23,9 @@ header{padding:10px;display:flex;gap:16px;align-items:center}
 button{font:inherit;padding:8px 22px;border:0;border-radius:6px;cursor:pointer}
 #jump{font:inherit;width:4.5em;padding:6px;border-radius:6px;border:1px solid #555;background:#222;color:#eee}
 #yes{background:#2a2;color:#fff}#no{background:#c33;color:#fff}
-.tag{padding:2px 8px;border-radius:4px}.t-true{background:#2a2}.t-false{background:#c33}.t-null{background:#555}
+.tag{padding:2px 8px;border-radius:4px}.t-true{background:#2a2}.t-false{background:#c33}.t-null{background:#555}.k-defect{background:#b60}.k-clean{background:#26a}
 small{color:#999}</style></head><body>
-<header><button id="prev">&larr;</button><span><input id="jump" type="number" min="1" aria-label="Jump to image"> <span id="pos"></span></span><span id="state" class="tag"></span>
+<header><button id="prev">&larr;</button><span><input id="jump" type="number" min="1" aria-label="Jump to image"> <span id="pos"></span></span><span id="state" class="tag"></span><span id="kind" class="tag"></span>
 <button id="no">No (N)</button><button id="yes">Yes (Y)</button><button id="next">&rarr;</button>
 <span id="counts"></span></header>
 <div id="wrap"><img id="img" draggable="false"></div>
@@ -36,7 +36,8 @@ const $=id=>document.getElementById(id),wrap=$('wrap'),img=$('img');
 async function load(){recs=await (await fetch('/records')).json();i=Math.max(0,recs.findIndex(r=>r.verified==null));show()}
 function show(){const r=recs[i];img.src='/img/'+r.file.split('/').slice(1).join('/');
  $('jump').value=i+1;$('jump').max=recs.length;$('pos').textContent='/ '+recs.length;$('state').textContent=r.verified==null?'unreviewed':r.verified?'yes':'no';
- $('state').className='tag t-'+r.verified;$('url').textContent=r.url;
+ $('state').className='tag t-'+r.verified;
+ const k=r.defect?'defect':'clean';$('kind').textContent=k;$('kind').className='tag k-'+k;$('url').textContent=r.url;
  const c=v=>recs.filter(r=>r.verified===v).length;$('counts').textContent=`yes ${c(true)} · no ${c(false)} · left ${c(undefined)+c(null)}`;
  drawBoxes(r.annotations.boxes)}
 function drawBoxes(boxes){wrap.querySelectorAll('.box').forEach(e=>e.remove());

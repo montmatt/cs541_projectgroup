@@ -88,10 +88,11 @@ Overleaf compiles with its own TeX Live version, so glance at its preview after 
   - Classes `New golf` / `old  golf`, but all images are normal balls (no defects).
   - Imported as one dataset with train/validation/test splits in JSON.
   - Images downloaded by [`scripts/download_images.py`](scripts/download_images.py) into [`data/raw/golf-ball-original`](data/raw/golf-ball-original); `file` points there and the (expiring) `url` is kept.
-- [`data/raw/golf-ball-defects.ndjson`](data/raw/golf-ball-defects.ndjson) = defective balls (work in progress, test split only)
-  - Source: web image search ("broken golf ball" etc.); URLs listed in [`data/raw/golf-ball-defects-urls.txt`](data/raw/golf-ball-defects-urls.txt).
-  - [`scripts/fetch_defects.py`](scripts/fetch_defects.py) downloads them into `data/raw/golf-ball-defects-original/test/` and auto-boxes the ball (Hough circle).
-  - Verify each image and box with `uv run scripts/review_defects.py` (http://127.0.0.1:8765): Y/N sets the record's `verified` field, drag to redraw the box, Shift+drag to add a box for another ball.
+- [`data/raw/web-test-set.ndjson`](data/raw/web-test-set.ndjson) = 319 web images (test split only) for real-defect evaluation
+  - Source: Google Images searches; URLs in [`data/raw/web-test-set-urls-defect.txt`](data/raw/web-test-set-urls-defect.txt) and [`data/raw/web-test-set-urls-clean.txt`](data/raw/web-test-set-urls-clean.txt). Images in `data/raw/web-test-set-original/test/`.
+  - Each record has `"defect": true|false` and `"verified": true|false` (manually reviewed; use only `verified` records). Verified: **68 defective images (84 balls)** — broken, cracked, scuffed, dirty, muddy — and **129 normal images (247 balls)**, plain and with logos, text, numbers or prints, so the model has to tell damage apart from markings.
+  - Normal balls come from the same kind of web photos as the defective ones, so evaluation compares web photos with web photos rather than web photos with the three datasets above.
+  - [`scripts/fetch_web_test.py`](scripts/fetch_web_test.py) downloads new URLs from both lists and auto-boxes the ball (Hough circle); verify with `uv run scripts/review_web_test.py` (http://127.0.0.1:8765): Y/N sets `verified`, drag to redraw the box, Shift+drag to add a box for another ball.
 
 All three datasets contain only normal balls. The goal is an autoencoder trained on normal balls that fails to reconstruct damaged ones.
 
