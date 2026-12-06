@@ -1,16 +1,16 @@
 """Train the convolutional autoencoder on normal balls, then evaluate: normal test balls vs
 the same balls with synthetic defects. Saves the best (lowest val loss) model to checkpoints/.
 
-uv run scripts/train.py [--z 128] [--epochs 50] [--patience 5]
+uv run scripts/autoencoder/train.py [--z 128] [--epochs 50] [--patience 5]
 """
 import argparse
 
 import torch
 
-from common import ROOT
-from golf_dataset import golf_balls, loader
-from model import AE
-from evaluate import evaluate, get_device, score, scores
+from golf.common import ROOT
+from golf.dataset import golf_balls, loader
+from golf.model import AE
+from golf.metrics import evaluate, get_device, score, scores
 
 
 def main():

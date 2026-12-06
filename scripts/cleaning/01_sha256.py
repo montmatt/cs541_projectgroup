@@ -1,6 +1,6 @@
 """Remove byte-identical golf-ball images, preserving NDJSON metadata and folders.
 
-Example: uv run python scripts/01_sha256.py --input data/cropped --output data/work/cleaned_sha
+Example: uv run python scripts/cleaning/01_sha256.py --input data/cropped --output data/work/cleaned_sha
 Web test set: add --only web-test-set and write to data/work/web-test-set/cleaned_sha.
 """
 import argparse

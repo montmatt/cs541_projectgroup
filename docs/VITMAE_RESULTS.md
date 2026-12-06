@@ -179,7 +179,7 @@ test. It rarely raises a false alarm, but it misses defects it could have caught
 transfer much better (2–7% flagged). A likely cause is a val/test difference in source mix: 84% of
 val crops come from the Roboflow dataset vs 69% of test crops (golf-ball-detection: 12% vs 23%).
 Ball coverage is not the difference: averaged over each split, the ball covers 57% of a val crop and
-60% of a test crop. (The 0.56/0.46 printed by the golf_dataset.py self-check is the first image of
+60% of a test crop. (The 0.56/0.46 printed by the golf/dataset.py self-check is the first image of
 each split only.) We haven't confirmed the cause. The lesson is that a high AUROC doesn't guarantee a good operating point,
 so report both.
 
@@ -254,9 +254,9 @@ model, without training the encoder. On these synthetic defects they don't clear
 ## Reproduce
 
 ```bash
-uv run scripts/run_grid.py                                                  # 40 epochs, patience 5
-uv run scripts/run_grid.py --tag ep100 -- --epochs 100 --patience 10        # 100 epochs, patience 10
-uv run scripts/grid_results.py [--field caught|flagged|threshold]          # tables from wandb
+uv run scripts/vitmae/run_grid.py                                                  # 40 epochs, patience 5
+uv run scripts/vitmae/run_grid.py --tag ep100 -- --epochs 100 --patience 10        # 100 epochs, patience 10
+uv run scripts/vitmae/grid_results.py [--field caught|flagged|threshold]          # tables from wandb
 ```
 
 Runs are in the team wandb project `golf-ball-defect-detection`, group `vitmae-grid`. The ep100 runs
@@ -266,6 +266,6 @@ The trained decoders behind every row (all 16 files, 40 and 100 epochs) are in t
 [`golf-ball-defect-detection/golf-vitmae-decoders`](https://huggingface.co/golf-ball-defect-detection/golf-vitmae-decoders). Re-score any of them without retraining:
 
 ```bash
-uv run scripts/hf_checkpoints.py pull --pattern "mae_causal_d8_pretrained_ep100.pt"
+uv run scripts/vitmae/hf_checkpoints.py pull --pattern "mae_causal_d8_pretrained_ep100.pt"
 uv run scripts/evaluate.py checkpoints/mae_causal_d8_pretrained_ep100.pt --mae
 ```

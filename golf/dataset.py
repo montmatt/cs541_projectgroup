@@ -2,7 +2,8 @@
 
 Each item is (img, mask), both [1,128,128]. img is zeroed outside the ball circle;
 mask is 1 inside it. Compute the loss only where mask == 1.
-Run directly for a self-check.
+uv run -m golf.dataset [--preview defects_preview.png [--n 8]]   # self-check [+ save a grid of
+                                                                 # normal test balls over their Defective versions]
 """
 import random
 
@@ -11,7 +12,7 @@ import torch
 from PIL import Image, ImageDraw
 from torch.utils.data import ConcatDataset, DataLoader, Dataset
 
-from common import ROOT, circle_mask, load_ndjson, open_image
+from golf.common import ROOT, circle_mask, load_ndjson, open_image
 CLEANED = ROOT / "data" / "cleaned_final"
 
 NAMES = ["golf-ball-roboflow", "golf-ball-detection", "golf-ball"]  # all normal balls
@@ -94,6 +95,12 @@ def loader(split, batch_size=64, **kw):
 
 
 if __name__ == "__main__":
+    import argparse
+
+    p = argparse.ArgumentParser()
+    p.add_argument("--preview", metavar="PNG", help="save normal test balls (top) over their Defective versions")
+    p.add_argument("--n", type=int, default=8)
+    a = p.parse_args()
     for s in ("train", "val", "test"):
         ds = golf_balls(s)
         img, mask = ds[0]
@@ -101,3 +108,7 @@ if __name__ == "__main__":
         bad, _ = Defective(ds)[0]
         assert (bad * (1 - mask)).sum() == 0 and (bad != img).any()
         print(s, len(ds), f"mask area {mask.mean():.2f}")
+    if a.preview:
+        from golf.metrics import make_grid
+        make_grid(n=a.n).save(a.preview)
+        print(f"saved {a.preview}")

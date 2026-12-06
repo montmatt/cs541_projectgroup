@@ -5,17 +5,17 @@ row frees GPU memory between runs, and a crash in one row doesn't stop the other
 are appended to checkpoints/grid_done.txt and skipped on rerun, so after a Colab disconnect just run
 it again (keep checkpoints/ on Google Drive; see docs/COLAB.md).
 
-uv run scripts/run_grid.py               # every row not done yet
-uv run scripts/run_grid.py --dry-run     # print the commands only
-uv run scripts/run_grid.py --only 1 4 6  # a subset (row ids below)
-uv run scripts/run_grid.py --force       # rerun rows already done
+uv run scripts/vitmae/run_grid.py               # every row not done yet
+uv run scripts/vitmae/run_grid.py --dry-run     # print the commands only
+uv run scripts/vitmae/run_grid.py --only 1 4 6  # a subset (row ids below)
+uv run scripts/vitmae/run_grid.py --force       # rerun rows already done
 Extra args after -- go to every run, e.g. `-- --epochs 1 --no-wandb` for a quick smoke test.
 
 --tag reruns rows with other settings without touching the first grid: checkpoints get a _<tag>
 suffix, run names a -<tag> suffix (plus a wandb tag), and resume uses checkpoints/grid_done_<tag>.txt.
 Tagged runs count as done even with extra args; untagged runs with extra args are smoke tests
 (tag "smoke": own checkpoints, never counted as done):
-uv run scripts/run_grid.py --tag ep100 --only 2 5 6 3a -- --epochs 100 --patience 10
+uv run scripts/vitmae/run_grid.py --tag ep100 --only 2 5 6 3a -- --epochs 100 --patience 10
 """
 import argparse
 import os
@@ -23,7 +23,7 @@ import subprocess
 import sys
 import time
 
-from common import ROOT
+from golf.common import ROOT
 
 # Encoder: pretrained ViT-L, frozen, in every row. "init" is the decoder's starting weights.
 GRID = [
@@ -63,7 +63,7 @@ def main():
         if row in done and not a.force:
             print(f"[{row}] {desc}: already done, skipping (--force to rerun)")
             continue
-        cmd = [sys.executable, str(ROOT / "scripts" / "train_mae.py"), *args.split(),
+        cmd = [sys.executable, str(ROOT / "scripts" / "vitmae" / "train_mae.py"), *args.split(),
                "--run-name", f"{row}-{desc}{suffix}", *tag_args, *extra]
         print(f"\n[{row}] {desc}: {' '.join(cmd[1:])}", flush=True)
         if a.dry_run:

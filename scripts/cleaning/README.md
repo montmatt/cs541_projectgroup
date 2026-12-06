@@ -5,9 +5,9 @@ Full write-up (thresholds, results, limitations): [`data/DATA_CLEANING.md`](../d
 Dependencies (`ImageHash`, `opencv-python`, ...) are already in `pyproject.toml`; run `uv sync`. From the repository root:
 
 ```bash
-uv run python scripts/01_sha256.py --input data/cropped --output data/work/cleaned_sha
-uv run python scripts/02_phash.py --input data/work/cleaned_sha --output data/work/cleaned_phash --threshold 1
-uv run python scripts/03_laplacian.py --input data/work/cleaned_phash --output data/work/cleaned_final --threshold 40
+uv run python scripts/cleaning/01_sha256.py --input data/cropped --output data/work/cleaned_sha
+uv run python scripts/cleaning/02_phash.py --input data/work/cleaned_sha --output data/work/cleaned_phash --threshold 1
+uv run python scripts/cleaning/03_laplacian.py --input data/work/cleaned_phash --output data/work/cleaned_final --threshold 40
 ```
 
 `data/work/` is gitignored scratch. Publish a run by copying `data/work/cleaned_final/*.ndjson` and its dataset folders into `data/cleaned_final/`, and the audit files into `data/reports/<train|web-test-set>/`. For the web test set add `--only web-test-set` to the first stage (see `data/DATA_CLEANING.md` §10).
@@ -20,5 +20,5 @@ uv run python scripts/03_laplacian.py --input data/work/cleaned_phash --output d
 - The scripts preserve image-relative paths, dataset NDJSON headers, annotations and original splits, and never edit input images.
 - Run only on **cropped** images; `MIN_SIZE=32` was already applied by `crop_dataset.py`.
 - pHash is intentionally conservative: similar masked golf balls are not necessarily duplicate photos.
-- `scripts/golf_dataset.py` reads from `data/cleaned_final` (its `CLEANED` constant); change that to load a different output.
+- `golf/dataset.py` reads from `data/cleaned_final` (its `CLEANED` constant); change that to load a different output.
 - If an output directory already exists, the scripts stop instead of mixing new results with an old run.

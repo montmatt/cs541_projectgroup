@@ -17,7 +17,7 @@ containing {"threshold": ..., "groups": [{"members": [...], ...}, ...]} in
 <output>_review/near_duplicate_groups.json. The original input is untouched.
 
 Run from project root:
-    uv run python scripts/02_phash.py --input data/work/cleaned_sha \\
+    uv run python scripts/cleaning/02_phash.py --input data/work/cleaned_sha \\
         --output data/work/cleaned_phash --threshold 1
 """
 import argparse

@@ -1,6 +1,6 @@
 # Running the ViTMAE experiment grid on Google Colab
 
-This guide runs `scripts/run_grid.py` (10 runs: zero-shot and finetuned decoders on a frozen,
+This guide runs `scripts/vitmae/run_grid.py` (10 runs: zero-shot and finetuned decoders on a frozen,
 pretrained ViT-L MAE encoder) on a Colab GPU. Every run logs to the **team** wandb entity
 `neelawsare-worcester-polytechnic-institute`, project `golf-ball-defect-detection`, group `vitmae-grid`.
 
@@ -81,7 +81,7 @@ the weights load and the decoders work, and prints time and memory per training 
 decoder type. Multiply the time by 66 (batches per epoch) for a rough epoch time.
 
 ```python
-!uv run scripts/vitmae.py
+!uv run -m golf.vitmae
 ```
 
 ## 7. Smoke test the grid (optional, about 3 minutes)
@@ -91,21 +91,21 @@ Smoke runs (untagged, with extra args) save to `_smoke` checkpoints, so they nev
 and aren't recorded as done.
 
 ```python
-!uv run scripts/run_grid.py --only 0 3a -- --epochs 1 --no-wandb
+!uv run scripts/vitmae/run_grid.py --only 0 3a -- --epochs 1 --no-wandb
 ```
 
 ## 8. Run the grid
 
 ```python
-!uv run scripts/run_grid.py --dry-run   # see the 10 commands first
-!uv run scripts/run_grid.py
+!uv run scripts/vitmae/run_grid.py --dry-run   # see the 10 commands first
+!uv run scripts/vitmae/run_grid.py
 ```
 
 Output streams live: each run prints its epochs, then its 4 scores (MSE mean/peak, SSIM mean/peak),
 and the wrapper ends with a summary table. Runs train for up to 40 epochs with early stopping
 (patience 5).
 
-**If the session disconnects**, rerun cells 2–5 and then `!uv run scripts/run_grid.py`. Rows listed in
+**If the session disconnects**, rerun cells 2–5 and then `!uv run scripts/vitmae/run_grid.py`. Rows listed in
 `checkpoints/grid_done.txt` are skipped; the row that was cut off starts over. To rerun specific
 rows: `--only 1 4 --force`.
 
@@ -128,7 +128,7 @@ scores per run, and a training table showing which runs were still improving whe
 (those need more epochs). It runs anywhere you're logged in to wandb, including your laptop:
 
 ```python
-!uv run scripts/grid_results.py                 # AUROC; --field caught|flagged|threshold, --out results.md
+!uv run scripts/vitmae/grid_results.py                 # AUROC; --field caught|flagged|threshold, --out results.md
 ```
 
 Trained decoders are saved to Drive under `MyDrive/cs541/checkpoints/mae_*.pt`, Colab's working copy.
@@ -146,7 +146,7 @@ explains each metric and records the results and observations from the 40- and 1
 Rerun rows with other settings under a **tag**, so the first grid isn't overwritten:
 
 ```python
-!uv run scripts/run_grid.py --tag ep100 --only 2 5 6 3a -- --epochs 100 --patience 10
+!uv run scripts/vitmae/run_grid.py --tag ep100 --only 2 5 6 3a -- --epochs 100 --patience 10
 ```
 
 Everything after `--` goes to each `train_mae.py` run. The tag is added to the checkpoint names
@@ -167,6 +167,6 @@ as the README), then:
 import os
 from google.colab import userdata
 os.environ["HF_TOKEN"] = userdata.get("HF_TOKEN")
-!uv run scripts/hf_checkpoints.py push --dry-run   # checkpoints/ here is the Drive folder
-!uv run scripts/hf_checkpoints.py push
+!uv run scripts/vitmae/hf_checkpoints.py push --dry-run   # checkpoints/ here is the Drive folder
+!uv run scripts/vitmae/hf_checkpoints.py push
 ```

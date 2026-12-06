@@ -2,13 +2,13 @@
 Yes/No (keys Y/N) sets the record's "verified" field, drag on the image to redraw the box,
 Shift+drag to add a box for another ball.
 Every answer is written straight back to the NDJSON.
-Run: uv run scripts/review_web_test.py [--port 8765]  then open http://127.0.0.1:8765
+Run: uv run scripts/data/review_web_test.py [--port 8765]  then open http://127.0.0.1:8765
 """
 import json
 import sys
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-from common import RAW, load_ndjson
+from golf.common import RAW, load_ndjson
 
 NAME = "web-test-set"
 NDJSON = RAW / f"{NAME}.ndjson"

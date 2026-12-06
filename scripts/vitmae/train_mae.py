@@ -1,23 +1,23 @@
-"""Finetune a decoder on top of the frozen pretrained ViTMAE-Large encoder (scripts/vitmae.py),
+"""Finetune a decoder on top of the frozen pretrained ViTMAE-Large encoder (golf/vitmae.py),
 then evaluate normal vs synthetic-defect test balls with MSE and SSIM scores.
 
 Loss: MSE in ImageNet-normalized pixel space over masked patches ∩ ball pixels (MAE's loss, minus
 the background). Early stopping on the same loss over val with fixed masks. The best decoder is
 saved to checkpoints/mae_<decoder>_d<depth>_<init>[_<tag>].pt (decoder weights + config only).
 The trained grid decoders are on Hugging Face (golf-ball-defect-detection/golf-vitmae-decoders):
-`uv run scripts/hf_checkpoints.py pull` downloads them into checkpoints/.
+`uv run scripts/vitmae/hf_checkpoints.py pull` downloads them into checkpoints/.
 
 Every run logs to the team wandb (entity/project from sweep.py, group "vitmae-grid"): per-epoch
 losses, then all evaluation metrics and a reconstruction grid in the run summary.
 --no-wandb skips logging; WANDB_MODE=offline logs locally without uploading.
 
-uv run scripts/train_mae.py --decoder vit --init pretrained     # original decoder, finetuned
-uv run scripts/train_mae.py --decoder vit --zero-shot           # original decoder, no training
-uv run scripts/train_mae.py --decoder causal --zero-shot        # original weights under the causal mask
-uv run scripts/train_mae.py --decoder vit --depth 2             # first 2 pretrained blocks
-uv run scripts/train_mae.py --decoder causal --init random      # prefix-causal, from scratch
-uv run scripts/train_mae.py --decoder upconv
-scripts/run_grid.py runs the whole experiment grid.
+uv run scripts/vitmae/train_mae.py --decoder vit --init pretrained     # original decoder, finetuned
+uv run scripts/vitmae/train_mae.py --decoder vit --zero-shot           # original decoder, no training
+uv run scripts/vitmae/train_mae.py --decoder causal --zero-shot        # original weights under the causal mask
+uv run scripts/vitmae/train_mae.py --decoder vit --depth 2             # first 2 pretrained blocks
+uv run scripts/vitmae/train_mae.py --decoder causal --init random      # prefix-causal, from scratch
+uv run scripts/vitmae/train_mae.py --decoder upconv
+scripts/vitmae/run_grid.py runs the whole experiment grid.
 """
 import argparse
 import time
@@ -26,12 +26,10 @@ import torch
 import wandb
 from torch.utils.data import DataLoader
 
-from common import ROOT
-from evaluate import evaluate, get_device
-from golf_dataset import golf_balls, loader
-from preview_mae import make_grid
-from sweep import ENTITY, PROJECT
-from vitmae import build, save_decoder
+from golf.common import ENTITY, PROJECT, ROOT
+from golf.dataset import golf_balls, loader
+from golf.metrics import evaluate, get_device, make_grid
+from golf.vitmae import build, save_decoder
 
 
 @torch.no_grad()

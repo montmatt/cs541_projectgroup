@@ -3,10 +3,10 @@
 Objective: masked reconstruction loss on the (all-normal) val split -> minimize `val_loss`.
 Always MSE-on-mask for val so runs with different train losses stay comparable.
 
-  uv run scripts/sweep.py                 # create a bayes sweep + run 30 trials
-  uv run scripts/sweep.py -n 50           # more trials
-  uv run scripts/sweep.py --sweep <id>    # join an existing sweep (e.g. from a teammate's machine)
-  uv run scripts/sweep.py --smoke         # 1 quick epoch, no wandb upload
+  uv run scripts/autoencoder/sweep.py                 # create a bayes sweep + run 30 trials
+  uv run scripts/autoencoder/sweep.py -n 50           # more trials
+  uv run scripts/autoencoder/sweep.py --sweep <id>    # join an existing sweep (e.g. from a teammate's machine)
+  uv run scripts/autoencoder/sweep.py --smoke         # 1 quick epoch, no wandb upload
 """
 import argparse
 import gc
@@ -16,11 +16,10 @@ import torch
 import wandb
 from torch.utils.data import DataLoader
 
-from golf_dataset import golf_balls
-from model import AE
+from golf.common import ENTITY, PROJECT
+from golf.dataset import golf_balls
+from golf.model import AE
 
-ENTITY = "neelawsare-worcester-polytechnic-institute"
-PROJECT = "golf-ball-defect-detection"
 CKPT = "checkpoints/sweep"
 
 SWEEP = {

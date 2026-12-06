@@ -1,6 +1,6 @@
 # How the prefix-causal decoder works
 
-The `causal` decoder in [`scripts/vitmae.py`](../scripts/vitmae.py) uses the same transformer blocks as
+The `causal` decoder in [`golf/vitmae.py`](../golf/vitmae.py) uses the same transformer blocks as
 the original MAE decoder (`vit`). Only two things differ: the order of the tokens, and an attention
 mask that limits which tokens each token can look at. This page explains both, using a small example.
 For results, see rows 0c, 4 and 5 in [`VITMAE_RESULTS.md`](VITMAE_RESULTS.md).

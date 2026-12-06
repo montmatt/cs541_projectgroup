@@ -2,8 +2,8 @@
 data/raw/web-test-set.ndjson, each with "defect" set by which URL list it came from
 (web-test-set-urls-defect.txt / web-test-set-urls-clean.txt, one URL per line) and an auto-detected
 ball box (largest Hough circle). Re-encodes every image to JPEG. Already-listed URLs are skipped.
-Verify the new records with scripts/review_web_test.py.
-Run: uv run scripts/fetch_web_test.py
+Verify the new records with scripts/data/review_web_test.py.
+Run: uv run scripts/data/fetch_web_test.py
 """
 import hashlib
 import io
@@ -15,7 +15,7 @@ import cv2
 import numpy as np
 from PIL import Image
 
-from common import RAW, load_ndjson
+from golf.common import RAW, load_ndjson
 
 NAME = "web-test-set"
 NDJSON = RAW / f"{NAME}.ndjson"

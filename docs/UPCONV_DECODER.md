@@ -1,6 +1,6 @@
 # How the upconv decoder works
 
-The `upconv` decoder (`UpconvDecoder` in [`scripts/vitmae.py`](../scripts/vitmae.py)) replaces the
+The `upconv` decoder (`UpconvDecoder` in [`golf/vitmae.py`](../golf/vitmae.py)) replaces the
 transformer decoder with a plain convolutional network. It takes the same input as the other decoders
 (the frozen encoder's tokens for the 49 visible patches) and returns the same output (predictions for all
 196 patches). So training, the loss and scoring are unchanged. It's row 6 in

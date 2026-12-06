@@ -4,14 +4,14 @@ Default repo: golf-ball-defect-detection/golf-vitmae-decoders, with the decoders
 (checkpoints/mae_*.pt). Not uploaded: the pretrained mae_visualize_vit_large.pth (Meta's, CC-BY-NC; vitmae.py
 downloads it from Meta). Other model families get their own repo via --repo and --pattern.
 
-uv run scripts/hf_checkpoints.py push --dry-run               # what would be uploaded
-uv run scripts/hf_checkpoints.py push                         # create the repo (private) if needed, upload
-uv run scripts/hf_checkpoints.py push --dir "$HOME/Library/CloudStorage/GoogleDrive-<you>/My Drive/cs541/checkpoints"
+uv run scripts/vitmae/hf_checkpoints.py push --dry-run               # what would be uploaded
+uv run scripts/vitmae/hf_checkpoints.py push                         # create the repo (private) if needed, upload
+uv run scripts/vitmae/hf_checkpoints.py push --dir "$HOME/Library/CloudStorage/GoogleDrive-<you>/My Drive/cs541/checkpoints"
                                                               # ...from the Drive folder the Colab runs saved to
-uv run scripts/hf_checkpoints.py pull [--pattern "*_ep100.pt"]   # download into checkpoints/
-uv run scripts/hf_checkpoints.py list
-uv run scripts/hf_checkpoints.py card                         # re-upload the model card (CARD below) after editing it
-uv run scripts/hf_checkpoints.py push --repo golf-conv-ae --pattern "best.pt"   # another model family
+uv run scripts/vitmae/hf_checkpoints.py pull [--pattern "*_ep100.pt"]   # download into checkpoints/
+uv run scripts/vitmae/hf_checkpoints.py list
+uv run scripts/vitmae/hf_checkpoints.py card                         # re-upload the model card (CARD below) after editing it
+uv run scripts/vitmae/hf_checkpoints.py push --repo golf-conv-ae --pattern "best.pt"   # another model family
 
 --dir (default checkpoints/) is the local folder to upload from or download into, so nothing needs Colab:
 with Google Drive for desktop, point it at the synced Drive folder. Auth: `uv run hf auth login` once per
@@ -23,7 +23,7 @@ from pathlib import Path
 
 from huggingface_hub import HfApi, snapshot_download
 
-from common import ROOT
+from golf.common import ROOT
 
 ORG = "golf-ball-defect-detection"
 REPO = "golf-vitmae-decoders"
@@ -40,18 +40,18 @@ tags: [anomaly-detection, mae, vit]
 Decoders finetuned on normal golf balls on top of Meta's frozen, pretrained
 [MAE](https://github.com/facebookresearch/mae) ViT-Large encoder (`mae_visualize_vit_large.pth`, CC-BY-NC 4.0,
 not included here; the code downloads it). Each file holds only the decoder weights and the config needed to
-rebuild the model (`save_decoder` in `scripts/vitmae.py`). File names are
+rebuild the model (`save_decoder` in `golf/vitmae.py`). File names are
 `mae_<decoder>_d<depth>_<init>[_<tag>].pt` (`mae_upconv[_<tag>].pt`); `_ep100` = trained 100 epochs, no tag = 40.
 
 **Code:** [{CODE.removeprefix("https://github.com/")}]({CODE}) (WPI CS541 group project: golf ball defect detection
 with autoencoders trained on normal balls). Clone it and run `uv sync`, then load a decoder:
 
 ```bash
-uv run scripts/hf_checkpoints.py pull --pattern "mae_vit_d8_pretrained_ep100.pt"
+uv run scripts/vitmae/hf_checkpoints.py pull --pattern "mae_vit_d8_pretrained_ep100.pt"
 uv run scripts/evaluate.py checkpoints/mae_vit_d8_pretrained_ep100.pt --mae
 ```
 
-or in Python: `from vitmae import load_trained; model = load_trained("checkpoints/<file>.pt")`.
+or in Python: `from golf.vitmae import load_trained; model = load_trained("checkpoints/<file>.pt")`.
 Training setup, metric definitions and results for every file: `docs/VITMAE_RESULTS.md` and the README's ViTMAE
 section in the [project repo]({CODE}).
 """

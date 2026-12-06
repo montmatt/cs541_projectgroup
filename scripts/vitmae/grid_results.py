@@ -4,17 +4,17 @@ Table 1: one score field (default AUROC) for MSE/SSIM mean/peak, per run.
 Table 2 (trained runs): where training stopped, the best val epoch, and whether val loss was still
 falling, which tells you if a row needs more epochs.
 
-uv run scripts/grid_results.py                    # AUROC
-uv run scripts/grid_results.py --field caught     # or flagged / threshold
-uv run scripts/grid_results.py --out results.md   # also save to a file
+uv run scripts/vitmae/grid_results.py                    # AUROC
+uv run scripts/vitmae/grid_results.py --field caught     # or flagged / threshold
+uv run scripts/vitmae/grid_results.py --out results.md   # also save to a file
 Needs `wandb login` (one-time per machine).
 """
 import argparse
 
 import wandb
 
-from evaluate import NAMES
-from sweep import ENTITY, PROJECT
+from golf.common import ENTITY, PROJECT
+from golf.metrics import NAMES
 
 
 def main():

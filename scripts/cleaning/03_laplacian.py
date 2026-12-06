@@ -6,8 +6,8 @@ Crops are grayscale and circular-masked; eroding the non-black ball region avoid
 measuring the strong artificial circular boundary.
 
 Examples:
- uv run python scripts/03_laplacian.py --input data/work/cleaned_phash --output data/work/cleaned_final
- uv run python scripts/03_laplacian.py --input data/work/cleaned_phash --output data/work/cleaned_final --threshold 40
+ uv run python scripts/cleaning/03_laplacian.py --input data/work/cleaned_phash --output data/work/cleaned_final
+ uv run python scripts/cleaning/03_laplacian.py --input data/work/cleaned_phash --output data/work/cleaned_final --threshold 40
 
 Intermediate stages go to the gitignored data/work/. Publish a finished run by copying
 <output>/*.ndjson and its image folders into data/cleaned_final/ (what the loader reads) and the

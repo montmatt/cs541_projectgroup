@@ -1,10 +1,10 @@
 """Preview an image from any of the project's NDJSON files with its boxes drawn.
 
 Usage:
-    uv run scripts/preview_image.py data/raw/golf-ball-roboflow.ndjson            # random image
-    uv run scripts/preview_image.py data/raw/golf-ball-roboflow.ndjson 5          # 6th image (0-based index)
-    uv run scripts/preview_image.py data/raw/golf-ball.ndjson LINE_ALBUM          # first file name containing text
-    uv run scripts/preview_image.py data/raw/golf-ball.ndjson 3 --save out.png    # save instead of opening a viewer
+    uv run scripts/data/preview_image.py data/raw/golf-ball-roboflow.ndjson            # random image
+    uv run scripts/data/preview_image.py data/raw/golf-ball-roboflow.ndjson 5          # 6th image (0-based index)
+    uv run scripts/data/preview_image.py data/raw/golf-ball.ndjson LINE_ALBUM          # first file name containing text
+    uv run scripts/data/preview_image.py data/raw/golf-ball.ndjson 3 --save out.png    # save instead of opening a viewer
 """
 import argparse
 import random
@@ -12,7 +12,7 @@ from pathlib import Path
 
 from PIL import ImageDraw
 
-from common import load_ndjson, open_image
+from golf.common import load_ndjson, open_image
 
 
 def draw_boxes(img, rec, class_names):

@@ -16,7 +16,7 @@ Decoders (all map encoder latent [N,1+K,1024] + ids_shuffle [N,196] -> patch pre
   upconv - tokens on the 14x14 grid -> residual convs -> 4 transposed convs to 224x224
 
 Works on cuda (bf16 autocast), mps and cpu (fp32).
-uv run scripts/vitmae.py   # self-check on the default device (downloads the checkpoint if missing)
+uv run -m golf.vitmae   # self-check on the default device (downloads the checkpoint if missing)
 """
 import time
 
@@ -25,7 +25,7 @@ import torch
 import torch.nn as nn
 import torch.nn.functional as F
 
-from common import ROOT
+from golf.common import ROOT
 
 CKPT_URL = "https://dl.fbaipublicfiles.com/mae/visualize/mae_visualize_vit_large.pth"
 CKPT = ROOT / "checkpoints" / "mae_visualize_vit_large.pth"
@@ -340,8 +340,8 @@ def load_trained(path, eval_mask=None):
 
 
 if __name__ == "__main__":
-    from evaluate import get_device
-    from golf_dataset import golf_balls
+    from golf.metrics import get_device
+    from golf.dataset import golf_balls
 
     torch.manual_seed(0)
     dev = get_device()
