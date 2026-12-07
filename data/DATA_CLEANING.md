@@ -254,13 +254,13 @@ Then copy `web-test-set.ndjson` and the `web-test-set/` folder from `data/work/w
 
 | Stage | Defective | Normal | Total |
 |---|---|---|---|
-| Cropped (verified balls) | 84 | 106 | 190 |
-| After SHA-256 | 84 | 106 | 190 |
-| After pHash (threshold 1) | 84 | 106 | 190 |
-| After Laplacian (threshold 40) | **84** | **104** | **188** |
+| Cropped (verified balls) | 104 | 175 | 279 |
+| After SHA-256 | 104 | 175 | 279 |
+| After pHash (threshold 1) | 104 | 175 | 279 |
+| After Laplacian (threshold 40) | **104** | **171** | **275** |
 
-Final set: `data/cleaned_final/web-test-set.ndjson` (every record carries `"defect": true|false`, split `test`). The two blurry crops removed were both normal balls. Balls with excessive logos and prints were excluded because prints weren't explicitly included in the training data (`docs/WEB_TEST_RESULTS.md`).
+Final set: `data/cleaned_final/web-test-set.ndjson` (every record carries `"defect": true|false`, split `test`). The four blurry crops removed were all normal balls. Balls with excessive logos and prints were excluded because prints weren't explicitly included in the training data (`docs/WEB_TEST_RESULTS.md`).
 
-**Overlap with training data:** every final web crop was compared by pHash with all 2,731 training crops in `data/cleaned_final/`. The closest pair was at Hamming distance 2 and is a different ball (plain white balls look alike after masking); the next closest are at 4 or more. No training images leak into the web test set.
+**Overlap with training data:** every final web crop was compared by pHash with all 2,731 training crops in `data/cleaned_final/`. The two closest pairs were at Hamming distance 2 and are different balls (plain white balls look alike after masking); the next closest are at 4 or more. No training images leak into the web test set.
 
 **Caveat:** a few normal crops are loose boxes that are mostly grass or background around a small ball.

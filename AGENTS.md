@@ -30,7 +30,7 @@ All datasets share one NDJSON format (Ultralytics style):
 - **Never delete the `*-original/` folders** — the NDJSONs point into them (Roboflow's can't be re-downloaded by script; the other two can only until their URLs expire).
 - All three datasets are normal balls; none has defects, despite `golf-ball.ndjson` having `New golf`/`old  golf` classes.
 - Class IDs differ between datasets (1 class vs. 2) — check each header's `class_names` before merging.
-- `web-test-set.ndjson` (263 images, test split only, not in `crop_dataset.py`'s `SOURCES`): web photos with an extra per-record `"defect": true|false` and `"verified": true|false` (manual review; rejected images are kept but `verified: false`, so filter on it). Verified: 68 defective images / 84 balls, 81 normal / 106 balls (mostly plain; some with ordinary brand text). Balls with excessive logos and prints were excluded because prints weren't explicitly included in the training data.
+- `web-test-set.ndjson` (413 images, test split only, not in `crop_dataset.py`'s `SOURCES`): web photos with an extra per-record `"defect": true|false` and `"verified": true|false` (manual review; rejected images are kept but `verified: false`, so filter on it). Verified: 85 defective images / 104 balls, 150 normal / 175 balls (mostly plain; some with ordinary brand text). Balls with excessive logos and prints were excluded because prints weren't explicitly included in the training data.
 
 ### Cropped copies
 
@@ -43,7 +43,7 @@ Same layout/NDJSON format as `data/cropped/` (128×128 masked grayscale crops, o
 2. `scripts/cleaning/02_phash.py` — greedy 64-bit pHash grouping, **`--threshold 1`** (Hamming distance); keeps the sharpest image per group (mask-aware Laplacian variance). Fully automatic.
 3. `scripts/cleaning/03_laplacian.py` — drops blurry crops, **`--threshold 40`** (provisional); without `--threshold` it only writes `laplacian_scores.csv`.
 
-Web test set: the same steps run separately (into `data/work/web-test-set/`) (`crop_dataset.py web-test-set` crops only `verified` records and keeps `defect`; `01_sha256.py --only web-test-set`) → **188 crops (84 defective / 104 normal)** in `data/cleaned_final/web-test-set.ndjson` (audit files in `data/reports/web-test-set/`); no pHash overlap with the training crops (commands in `data/DATA_CLEANING.md` §10).
+Web test set: the same steps run separately (into `data/work/web-test-set/`) (`crop_dataset.py web-test-set` crops only `verified` records and keeps `defect`; `01_sha256.py --only web-test-set`) → **275 crops (104 defective / 171 normal)** in `data/cleaned_final/web-test-set.ndjson` (audit files in `data/reports/web-test-set/`); no pHash overlap with the training crops (commands in `data/DATA_CLEANING.md` §10).
 
 `scripts/cleaning/cleaning_common.py` has the shared NDJSON/copy helpers. Caveats: splits aren't re-balanced and near-identical frames may still straddle splits (leakage); see `data/DATA_CLEANING.md`.
 
