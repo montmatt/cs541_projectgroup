@@ -100,6 +100,7 @@ def main():
         print(f"model card updated: https://huggingface.co/{repo_id}")
 
     elif a.command == "pull":
+        api.repo_info(repo_id)  # raise on no access; snapshot_download would silently fall back to local_dir
         snapshot_download(repo_id, allow_patterns=a.pattern, local_dir=a.dir)
         print(f"downloaded {a.pattern!r} from {repo_id} into {a.dir}")
 

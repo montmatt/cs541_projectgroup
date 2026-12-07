@@ -271,7 +271,7 @@ wandb with `uv run scripts/vitmae/grid_results.py [--field caught|flagged|thresh
 
 ## Real defects: web test set
 
-All models were also scored on the 188 real web crops (84 defective, 104 normal). The synthetic results don't fully transfer: the paper's headline scores drop from 0.95–0.99 to 0.70–0.82 AUROC (PatchCore's map mean is best at 0.905), and at the validation threshold the models catch at most 29% of real defects. Note: balls with excessive logos and prints were excluded because prints weren't explicitly included in the training data. Full tables, failure examples and caveats: [`docs/WEB_TEST_RESULTS.md`](docs/WEB_TEST_RESULTS.md). Scripts in [`scripts/web_test/`](scripts/web_test); one checkpoint: `uv run scripts/evaluate.py <ckpt> [--mae] --web`.
+All models were also scored on the 275 real web crops (104 defective, 171 normal). The synthetic results don't fully transfer: the paper's headline scores drop from 0.95–0.99 to 0.74–0.85 AUROC (PatchCore's map mean is best at 0.923, significantly ahead of every other score), and at the validation threshold the models catch at most 28% of real defects. With the threshold calibrated on normal web balls instead, PatchCore's map mean catches 69% at 6% false alarms. Note: balls with excessive logos and prints were excluded because prints weren't explicitly included in the training data. Full tables, failure examples and caveats: [`docs/WEB_TEST_RESULTS.md`](docs/WEB_TEST_RESULTS.md). Scripts in [`scripts/web_test/`](scripts/web_test); one checkpoint: `uv run scripts/evaluate.py <ckpt> [--mae] --web`.
 
 ## Setup
 

@@ -1,7 +1,8 @@
 """Markdown comparison tables from results/web_test/*.csv (score_models.py, score_patchcore.py).
 
 Per score: web AUROC (defective vs normal web balls) with a bootstrap CI; caught/flagged at the
-threshold = 95th percentile of the normal val balls; the synthetic-defect AUROC for reference.
+threshold = 95th percentile of the normal val balls; the same with the threshold calibrated on web
+normals instead (`calibrated`); the synthetic-defect AUROC for reference.
 uv run scripts/web_test/tables.py [--dir results/web_test] [--out <dir>/tables.md]
 uv run scripts/web_test/tables.py --examples small-ae "mse peak"   # + PNG: top-scored normals / lowest-scored defects
 """
@@ -27,6 +28,19 @@ def ci(normal, defect, n=1000):
     pick = lambda t: t[torch.randint(len(t), (len(t),), generator=g)]
     a = torch.tensor([auroc(pick(normal), pick(defect)) for _ in range(n)])
     return f"{a.quantile(0.025).item():.2f}–{a.quantile(0.975).item():.2f}"
+
+
+def calibrated(normal, defect, n=200):
+    """Caught/flagged with the threshold = 95th percentile of a random half of the web normals,
+    flagged measured on the other half; averaged over n splits. Uses no defects to set it."""
+    g = torch.Generator().manual_seed(0)
+    caught = flagged = 0
+    for _ in range(n):
+        p = torch.randperm(len(normal), generator=g)
+        thr = normal[p[: len(p) // 2]].quantile(0.95)
+        caught += (defect > thr).float().mean().item() / n
+        flagged += (normal[p[len(p) // 2:]] > thr).float().mean().item() / n
+    return f"{caught:.0%}", f"{flagged:.0%}"
 
 
 def load(path):
@@ -70,12 +84,12 @@ def main():
             thr = x["val"].quantile(0.95).item()
             pct = lambda t: f"{(t > thr).float().mean().item():.0%}"
             rows.append([m, n, f"{auroc(x['normal'], x['defect']):.3f}", ci(x["normal"], x["defect"]), pct(x["defect"]),
-                         pct(x["normal"]), f"{auroc(x['test'], x['test-defective']):.3f}"])
-    cols = ["Model", "Score", "Web AUROC", "95% CI", "Caught", "Flagged", "Synthetic AUROC"]
+                         pct(x["normal"]), *calibrated(x["normal"], x["defect"]), f"{auroc(x['test'], x['test-defective']):.3f}"])
+    cols = ["Model", "Score", "Web AUROC", "95% CI", "Caught", "Flagged", "Caught (web-cal.)", "Flagged (web-cal.)", "Synthetic AUROC"]
     lines = ["| " + " | ".join(cols) + " |", "|---|---|" + "---:|" * (len(cols) - 2)]
     lines += ["| " + " | ".join(r) + " |" for r in rows]
     note = (f"\nWeb test set: {counts['defect']} defective vs {counts['normal']} normal balls (caught / flagged at the "
-            f"threshold = 95th percentile of the {counts['val']} normal val balls). Synthetic: {counts['test']} normal "
+            f"threshold = 95th percentile of the {counts['val']} normal val balls). Web-cal.: threshold = 95th percentile of a random half of the web normals, flagged measured on the other half, mean of 200 splits. Synthetic: {counts['test']} normal "
             f"test balls vs their Defective copies.\n")
     text = "\n".join(lines) + "\n" + note
     Path(a.out or out / "tables.md").write_text(text)
