@@ -39,7 +39,14 @@
 % Therefore, a short form for the running title is supplied here:
 \icmltitlerunning{Unsupervised Golf Ball Defect Detection}
 
-\begin{document} 
+% Fewer hyphenated words and no lone lines at column breaks
+\hyphenpenalty=5000
+\exhyphenpenalty=5000
+\widowpenalty=10000
+\clubpenalty=10000
+\emergencystretch=1.5em
+
+\begin{document}
 
 \twocolumn[
 \icmltitle{Unsupervised Golf Ball Defect Detection}
@@ -111,136 +118,255 @@ can push a shot several yards off its intended line~\citep{mygolfspy_scuff}. A d
 eye, though, especially when it is mixed in with many good ones. A system that flags damaged balls
 automatically, from a photograph, would be useful to players, driving ranges and ball recyclers alike.
 
-We frame this as \emph{unsupervised} defect detection because we only train on examples of good golf balls and do not train any of our models on bad balls. We use public golf ball image
+We frame this as \emph{unsupervised} defect detection: every model is trained on normal golf balls only and never sees a damaged one. We use public golf ball image
 datasets that were collected for object detection and every image shows a
 normal ball. The question we ask is:
-\emph{can we detect damaged golf balls without any examples of damage?}
+\emph{can we detect damaged golf balls without any examples of damage?} We find that we can, though less
+well than synthetic tests suggest: the best score catches 69\% of real damaged balls at 6\% false alarms.
 
 \subsection{Research contributions}
 \begin{itemize}
 \item Training sets for anomaly detection are typically designed for manufacturing, where images are captured from a single view in a controlled setting. Our approach differs in that we train on images from various settings, ranging
 from indoor close-ups to distant shots on a course. Our images often contain several balls with blurred and noisy frames.
-\item SOTA models in anomaly detection can range from 70-307M parameters. We train a 14M parameter custom autoencoder to reach comparable performance.
+\item The pretrained models we compare use 25M parameters plus a 125\,MB memory bank (\mbox{PatchCore}) and 330M (\mbox{ViTMAE-L}). We train a 14M-parameter autoencoder from scratch that matches the trained ViTMAE.
 \item We are the first, that we are aware of, to train anomaly detection models specifically for the task of detecting damaged golf balls.
 \item We collect and hand-verify a test set of real damaged and normal golf balls from the web, and show
   that synthetic damage greatly overstates how well every method detects real damage.
 \end{itemize}
 
 \section{Related Work}
-Unsupervised visual anomaly detection methods fall into two broad families.
+\label{sec:related}
+\textbf{Reconstruction-based methods} train a model to reproduce normal images only, so a defective input
+gets a high reconstruction error, which serves as the anomaly score. Pixel-wise error penalizes small
+misalignments and can miss texture changes, so \citet{bergmann2019ssim} score the structural similarity
+(SSIM)~\citep{wang2004ssim} between input and reconstruction instead. Such a model stores nothing beyond its
+weights; its main risk is generalizing too well and reproducing defects too. ViTMAE~\citep{he2022mae} is an
+autoencoder built on a Vision Transformer~\citep{dosovitskiy2021vit}: like BERT's masked language
+modeling~\citep{devlin2019bert}, it hides 75\% of the input patches, encodes the visible ones, and a light
+transformer decoder reconstructs the hidden ones.
 
-\textbf{Reconstruction-based methods} train a model to reproduce images of normal objects only. The model
-never learns to reproduce an anomaly, so a defective input gets a relatively high reconstruction error,
-which serves as the anomaly score. The usual model is an autoencoder whose decoder is kept at test time,
-unlike in representation learning, where the decoder is discarded. Pixel-wise error
-penalizes small misalignments heavily and can miss texture changes, so \citet{bergmann2019ssim} instead
-score the structural similarity (SSIM)~\citep{wang2004ssim} between input and reconstruction. A
-reconstruction model needs no pretrained network and stores nothing beyond its weights. Its main risk is
-generalizing too well: a model with enough capacity can learn to reproduce defects too.
+\textbf{Feature-based methods} compare a test image's features, from a network pretrained on a large dataset,
+with those of normal images, and need no training on the target data. PatchCore~\citep{roth2022patchcore}
+stores mid-level patch features of an ImageNet-pretrained WideResNet-50-2~\citep{zagoruyko2016wrn} for the
+normal images in a memory bank, reduced by greedy coreset subsampling, and scores a test image by the distance
+from its most anomalous patch to the nearest bank patch. It is among the strongest methods on industrial
+benchmarks, at the cost of memory that grows with the training set.
 
-ViTMAE~\citep{he2022mae} is an autoencoder built on a Vision Transformer
-(ViT)~\citep{dosovitskiy2021vit}. Drawing on the masked language modeling objective introduced by BERT~\citep{devlin2019bert}, ViTMAE hides up to 75\% of input patches
-and runs the encoder on the visible patches only. A lightweight transformer decoder then reconstructs the
-hidden patches from the encoded visible ones and learned mask tokens.
-
-\textbf{Feature-based methods} instead compare the feature representation of a test image with features of
-normal images, using a similarity or distance metric. They are more flexible than reconstruction, because
-the features come from a network pretrained on a large, diverse dataset.
-
-A notable example is PatchCore~\citep{roth2022patchcore}. It extracts locally aware patch features from the middle layers of an ImageNet-pretrained WideResNet-50-2~\citep{zagoruyko2016wrn} and stores those of normal training images in a memory bank. It reduces the bank to a representative subset by greedy coreset subsampling. A test image's
-anomaly score is the distance from its most anomalous patch to the nearest patch in the bank. PatchCore is
-among the strongest methods on industrial benchmarks and needs no training at the cost of memory: the bank,
-and the patch features collected to build it, grow with the training set.
-
-\section{Proposed Method}
+\section{Methods}
 \label{sec:proposed_method}
-All models share the same input. Every bounding box in the source datasets yields one crop: the box is
-expanded to a square around its center, converted to grayscale and resized to $128{\times}128$. Pixels
-outside the ball's circle are set to black, and losses and anomaly scores are computed on ball pixels
-only. Every model is trained on normal balls only. At test time, models produce a per-pixel
-anomaly map, and we reduce the map to one score per ball in two ways: the \emph{mean} over the ball, and
-the \emph{peak}, the maximum of the map after a $9{\times}9$ box blur. The peak score targets small,
-localized damage that the mean would dilute. For the two reconstruction models, the anomaly map is the
-squared error or one minus the local SSIM between the input and its reconstruction.
+Every bounding box in the source datasets yields one crop: the box is expanded to a square, converted to
+grayscale and resized to $128{\times}128$, and pixels outside the ball's circle are set to black. Losses and
+scores use ball pixels only, and every model is trained on normal balls only. Each model produces a
+per-pixel anomaly map, which we reduce to a ball score in two ways: the \emph{mean} over the ball, and the
+\emph{peak}, the maximum after a $9{\times}9$ box blur, which targets small, localized damage. For the
+reconstruction models the map is the squared error (MSE) or one minus the local SSIM.
 
 \subsection{Data}
-We combine three public golf ball object detection datasets, one from
+We combine three public golf ball detection datasets, one from
 Roboflow\footnote{\url{https://universe.roboflow.com/young-jin-park-6vhep/golf-ball-5sqna}} and two from
-Ultralytics\footnote{\url{https://platform.ultralytics.com/xu-wen/datasets/golf-ball-detection}}\textsuperscript{,}\footnote{\url{https://platform.ultralytics.com/shark-heron/datasets/golf-ball}}, totaling 3,237 images. Every ball is defect-free. After cropping every box of at least 32 pixels we obtain 4,320
-crops, many of them duplicate or from blurry video frames. A three-stage cleaning pipeline removes them: SHA-256
-hashes drop byte-identical crops; 64-bit perceptual hashes group near-duplicates (Hamming distance at most 1),
-and only the sharpest crop of each group is kept. Crops whose Laplacian variance inside the ball falls
-below 40 are dropped as blurry. This leaves 2,731 crops, 63\% of the original. We keep each dataset's own
-train/validation/test split, giving 2,088 training, 402 validation and 241 test crops. All three splits
-contain normal balls only.
+Ultralytics\footnote{\url{https://platform.ultralytics.com/xu-wen/datasets/golf-ball-detection}}\textsuperscript{,}\footnote{\url{https://platform.ultralytics.com/shark-heron/datasets/golf-ball}}
+(3,237 images, all normal balls). Cropping every box of at least 32 pixels gives 4,320 crops. SHA-256 hashes
+drop exact duplicates, perceptual hashes (Hamming distance $\le 1$) keep the sharpest of each near-duplicate
+group, and crops with Laplacian variance below 40 are dropped as blurry, leaving 2,731 crops: 2,088
+training, 402 validation and 241 test, in each dataset's original split.
 
-\textbf{Real-defect test set.} The detection datasets contain no damaged balls, so we collected web photos
-of damaged balls (broken, cracked, split, scuffed, dirty, muddy or worn) and of normal ones, and checked
-every image by hand. Balls covered in logos or prints were excluded, because the training balls carry at most
-ordinary brand text. The photos go through the same cropping and cleaning, leaving 275 crops from 235
-images: 104 damaged and 171 normal. None of them is a perceptual-hash near-duplicate of a training crop.
-This web set is our main test set.
+\textbf{Real-damage test set.} We collected web photos of damaged balls (broken, cracked, split, scuffed,
+dirty, muddy or worn) and of normal ones, and checked every image by hand. Balls covered in logos or prints
+were excluded, because the training balls carry at most ordinary brand text. The same cropping and cleaning
+leave 275 crops from 235 images, 104 damaged and 171 normal, none a near-duplicate of a training crop. The
+photos come mostly from stock-photo previews, golf sites, Reddit, YouTube thumbnails and marketplace
+listings; they remain their owners' property, we keep each source URL, and we use them only for evaluation.
+Figure~\ref{fig:examples} shows examples.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{figures/examples.pdf}
+\caption{Test examples. The synthetic row shows the same test balls as the row above it, with damage
+painted on. All crops are $128{\times}128$ grayscale with the background masked.}
+\label{fig:examples}
+\end{figure}
 
 \subsection{Baseline: PatchCore}
-We use PatchCore as a feature-based baseline, built from the anomalib library~\citep{akcay2022anomalib},
-so no training is involved. Each grayscale crop is repeated to three channels, resized to $256{\times}256$
-and normalized with ImageNet statistics. The backbone is a WideResNet-50-2 pretrained on ImageNet, and patch
-features come from its second and third stages. The memory bank keeps a representative 1\% of the patch
-features of the normal training balls, chosen by greedy coreset subsampling. anomalib first stores every
-training patch feature (about 13\,GB in fp32 for our 2,088 balls), so we build the same coreset in two
-streaming passes: the greedy selection runs on anomalib's random projection of the features in fp16, and only
-the selected patches' full features are then recomputed. This fits in 8\,GB. Each test patch is scored by its
-distance to the nearest bank patch. We report anomalib's ball score, which comes from the patch farthest from
-the bank, and, like the reconstruction models, the mean and the peak of the resulting anomaly map.
+We build PatchCore from anomalib~\citep{akcay2022anomalib}: crops are repeated to three channels, resized to
+$256{\times}256$ and ImageNet-normalized, features come from the second and third stages of an
+ImageNet-pretrained \mbox{WideResNet-50-2}, and the bank keeps 1\% of the training patches. anomalib would store all
+training patch features first (about 13\,GB), so we run the same greedy selection on its random projection
+in fp16 and recompute only the selected patches, which fits in 8\,GB. We report anomalib's ball score (the
+most anomalous patch) and the mean and peak of its anomaly map.
 
 \subsection{Pretrained ViTMAE with finetuned decoders}
-Our second approach keeps a pretrained masked autoencoder's encoder and studies which decoder suits golf
-balls best. We use Meta's released MAE ViT-L/16 checkpoint and freeze its encoder (about 303M parameters).
-Only the decoder is trained. Crops are upsampled to $224{\times}224$ (a $14{\times}14$ grid of patches),
-repeated to three channels and ImageNet-normalized. As in MAE pretraining, the encoder sees 25\% of the
-patches, chosen at random, and the decoder predicts the other 75\%. The loss is the mean squared error on
-the masked patches, over ball pixels only, optimized with AdamW~\citep{loshchilov2019adamw}. We compare
-three decoder heads:
-\begin{itemize}
-\item \textbf{Bidirectional} (\texttt{vit}): MAE's own decoder, 8 transformer blocks of width 512 with full
-  attention among all tokens. We initialize it from the pretrained MAE decoder or at random, and also train
-  shallower versions (1, 2 and 4 blocks) initialized from the first pretrained blocks.
-\item \textbf{Prefix-causal} (\texttt{causal}): the same blocks with a different token order and an
-  attention mask. The visible tokens come first and attend to each other freely. The masked tokens follow in
-  raster order, and each one attends to the visible tokens and to the masked tokens before it, as in a
-  prefix language model~\citep{raffel2020t5} (AIM~\citep{elnouby2024aim} adapted it to image patches).
-\item \textbf{Convolutional} (\texttt{upconv}): the visible tokens and mask tokens are placed on the
-  $14{\times}14$ grid as a 512-channel feature map. Two residual $3{\times}3$ convolution blocks spread
-  information into the masked cells, and four stride-2 transposed convolutions upsample the map to
-  $224{\times}224$.
-\end{itemize}
-All ViTMAE models, zero-shot and finetuned, are scored the same way at test time. A single masked pass
-predicts only the 75\% of patches it hides, leaving the visible quarter without a prediction, while a pass
-with no masking lets the model copy defects straight through. We therefore reconstruct each ball four
-times with fixed complementary masks. Each pass keeps a different quarter of the patches visible, matching
-the 25\% the encoder sees in training, and predicts the other three quarters. Every patch is thus hidden in
-three of the four passes, and we average its three predictions to form the full reconstruction.
+We freeze the encoder of Meta's MAE ViT-L/16 (303M parameters) and train only a decoder. Crops are upsampled
+to $224{\times}224$, repeated to three channels and \mbox{ImageNet-normalized}; as in pretraining, the encoder sees
+a random 25\% of the patches and the decoder predicts the rest, with masked MSE on ball pixels and
+AdamW~\citep{loshchilov2019adamw}. We compare three decoders: MAE's own \textbf{bidirectional} 8-block
+decoder (and 1, 2 and 4-block versions), a \textbf{prefix-causal} variant in which masked tokens attend only
+to the visible tokens and the masked tokens before them~\citep{raffel2020t5,elnouby2024aim}, and a
+\textbf{convolutional} decoder that upsamples the token grid with transposed convolutions. At test time a
+single pass would leave the visible patches unpredicted, and an unmasked pass would copy defects through, so
+we run four passes with complementary masks, each keeping a different quarter visible, and average the three
+predictions of every patch.
 
 \subsection{Small convolutional autoencoder}
-Our third approach asks whether a small network trained from scratch can match the large pretrained ones.
-The encoder applies four stride-2 convolutions (kernel 4) with 64, 128, 256 and 512 channels, taking the
-$128{\times}128$ crop to an $8{\times}8{\times}512$ feature map. A linear layer then compresses it to a
-bottleneck of $z = 128$ features. The decoder mirrors the encoder with transposed convolutions and ends in a
-sigmoid. The bottleneck is far smaller than the 16,384 input pixels, so the model cannot copy a defect
-through and has to learn what a normal ball looks like. The model has 14M parameters and is trained with
-masked MSE on ball pixels. We chose its configuration with a Bayesian hyperparameter sweep in Weights \&
-Biases~\citep{wandb}, minimizing validation reconstruction error. The search covered bottleneck size,
-width, normalization, activation, loss, learning rate, weight decay, batch size and augmentation
-(Table~\ref{tab:sweep} gives the values and the best configuration). During training, balls are randomly flipped and their brightness is
-varied.
+Our third approach asks whether a small network trained from scratch can match the pretrained ones. Four
+stride-2 convolutions (64 to 512 channels) take the crop to $8{\times}8{\times}512$, a linear layer
+compresses it to $z=128$ features, and a mirrored decoder ends in a sigmoid. The bottleneck, far smaller
+than the 16,384 pixels, makes copying a defect through hard. The model has 14M parameters and is trained
+with masked MSE, with random flips and brightness changes. A Bayesian sweep in Weights \&
+Biases~\citep{wandb} (29 trials of up to 40 epochs, Hyperband early stopping) chose its configuration by
+validation reconstruction error (Appendix~\ref{app:sweep}).
 
-\begin{table*}[t]
-\caption{Main comparison. Web: 104 real damaged vs 171 normal web balls, AUROC with a 95\% bootstrap
+\begin{table}[t]
+\caption{Main comparison. Web: 104 damaged vs 171 normal balls; AUROC with 95\% bootstrap interval; caught /
+flagged at the web-calibrated threshold. Synth.: synthetic-damage AUROC. Parameters (trained / total):
+PatchCore 0 / 25M + 125\,MB bank, ViTMAE 26M / 330M, small AE 14M / 14M. All scores: Appendix~\ref{app:full}.}
+\label{tab:main}
+\vskip 0.1in
+\begin{center}
+\begin{small}
+\setlength{\tabcolsep}{2.5pt}
+\begin{tabular}{llccc}
+\hline
+Model & Score & Web AUROC & Caught / fl. & Synth. \\
+\hline
+PatchCore & ball & 0.845 [.80, .89] & 13\% / 6\% & 0.986 \\
+ & map mean & \textbf{0.923} [.89, .95] & \textbf{69\%} / 6\% & 0.967 \\
+ViTMAE & MSE mean & 0.826 [.77, .88] & 36\% / 6\% & 0.978 \\
+\ zero-shot & SSIM mean & 0.864 [.82, .91] & 61\% / 6\% & 0.924 \\
+ViTMAE & MSE mean & 0.850 [.80, .89] & 41\% / 6\% & 0.989 \\
+\ trained$^{*}$ & SSIM mean & 0.858 [.81, .90] & 59\% / 6\% & 0.953 \\
+Small AE & MSE mean & 0.820 [.77, .87] & 36\% / 6\% & 0.983 \\
+ & MSE peak & 0.758 [.70, .81] & 8\% / 6\% & 0.978 \\
+\hline
+Untrained & MSE mean & 0.308 [.25, .37] & 0\% / 6\% & 0.643 \\
+\ AE & SSIM mean & 0.792 [.74, .85] & 44\% / 6\% & 0.861 \\
+Image stat. & Laplacian & 0.775 [.72, .83] & 25\% / 6\% & 0.990 \\
+\hline
+\multicolumn{5}{l}{\footnotesize $^{*}$Prefix-causal decoder, 8 blocks, pretrained init, 100 epochs.}
+\end{tabular}
+\end{small}
+\end{center}
+\vskip -0.1in
+\end{table}
+
+\section{Experiment}
+\label{sec:experiment}
+\textbf{Data use.} Models train on the training crops and stop early on the validation crops; the main test
+set is the web set. As a sanity check we also paint deterministic synthetic damage
+(scratches, cracks, gouges, noisy scuffs and black broken-off chunks) onto a copy of each of the 241 normal
+test balls.
+
+\textbf{Metrics.} We report AUROC, the probability that a damaged ball scores higher than a normal one, with a
+95\% bootstrap interval over web balls. For one operating point we set a threshold aiming for 5\% false
+alarms and report the share of damaged balls \emph{caught} and of normal balls \emph{flagged}. A threshold
+at the 95th percentile of the validation normals sits too high on the sharp web photos (no model caught more
+than 28\% with it), so we set it on a random half of the web normals, measure false alarms on the other half,
+and average over 200 splits; no damaged ball is used. Because an untrained autoencoder matches the trained one on
+SSIM (Table~\ref{tab:main}), we compare models mainly on MSE, with it and plain image statistics as controls.
+
+\textbf{Runs.} ViTMAE runs zero-shot and with eight trained decoders (AdamW, lr $1.5\times10^{-4}$,
+batch 32, one seed, 40/100 epochs, early stopping); PatchCore uses $k=9$.
+
+\section{Results}
+\label{sec:results}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=0.85\columnwidth]{figures/auroc_scatter.pdf}
+\caption{Synthetic- vs.\ real-damage AUROC for every model and score (Appendix~\ref{app:full}). Most scores
+sit near 0.98 on synthetic damage but spread widely on real damage; all fall below the diagonal.}
+\label{fig:scatter}
+\end{figure}
+
+\subsection{Real versus synthetic damage}
+\textbf{Synthetic damage hides large differences.} On synthetic damage every trained model reaches
+0.98--0.99 AUROC, as does the ball's Laplacian energy (0.990), since painted damage adds sharp edges. On real damage the MSE means fall to 0.82--0.85 and the ranking changes (Figure~\ref{fig:scatter}).
+
+\textbf{PatchCore's map mean is best.} It reaches 0.923 AUROC and catches 69\% of damaged balls at 6\% false
+alarms, against at most 41\% for a reconstruction MSE mean. In a paired bootstrap it beats the ViTMAE SSIM
+means by 0.056 (95\% interval $+0.011$ to $+0.104$) and the small autoencoder by 0.103; other differences
+are within noise.
+
+\textbf{The small autoencoder ties the trained ViTMAE} (0.820 vs.\ 0.850, overlapping intervals) with 24
+times fewer parameters, no pretraining and no memory bank.
+
+\textbf{Mean scores, not peaks.} Mean scores catch 36--69\% of real damage; MSE peaks catch only 8--12\%,
+because some normal balls with brand text have high peaks.
+
+\textbf{Only MSE depends on training.} The untrained autoencoder matches the trained one on SSIM mean (0.792
+vs.\ 0.796), but its MSE mean is below chance (0.308), likely because its nearly constant output errs less on
+darker balls, and damaged balls are darker on average.
+
+\subsection{ViTMAE decoder study}
+The eight trained decoders span only 0.825--0.851 web MSE-mean AUROC, against 0.826 for the untrained
+released decoder; depth, attention and training length barely matter (Appendix~\ref{app:vitmae}).
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{figures/losses.pdf}
+\caption{Training curves. Left: the small autoencoder's best sweep run (masked MSE on ball pixels). Right:
+validation loss of five trained ViTMAE decoders over the 100-epoch budget (masked MSE in
+ImageNet-normalized units); runs end when early stopping triggers.}
+\label{fig:losses}
+\end{figure}
+
+\subsection{Training and cost}
+\textbf{Convergence.} The small autoencoder's losses flatten by epoch 40 (Figure~\ref{fig:losses}); its
+validation loss sits below the training loss because only training balls are flipped and brightness-shifted.
+The pretrained 8-block ViTMAE decoders flatten within 20 epochs; randomly
+initialized and shallow ones were still improving at epoch 100.
+
+\textbf{Speed and size.} On an Apple M2 laptop (batch 16), the small autoencoder scores a ball in 2.4\,ms
+with 53\,MB of weights, against 65\,ms for PatchCore (95\,MB backbone plus a 125\,MB bank of 21,381
+patches) and 79\,ms for ViTMAE, whose four masked passes run a 1.26\,GB model. Training took 13 minutes for the small autoencoder on the M2 and 1.5--5.5 minutes
+per ViTMAE decoder on an A100. PatchCore's 0.07--0.10 AUROC lead thus costs 27 times the small autoencoder's inference time and four times its storage.
+
+\section{Discussion}
+\label{sec:discussion}
+\textbf{Synthetic damage only checks that a model runs.} Every approach, even a single image statistic, is
+near the ceiling on it, so only real damage can choose between methods.
+
+\textbf{Failure cases.} The normal balls scored highest carry brand names or stripes, which the training
+balls rarely show. Missed defects include faint scuffs but also some visible cracks. Reconstruction models
+also reproduce damage: in Figure~\ref{fig:recon} the trained ViTMAE redraws the gouge and part of the
+cracks, while brand text leaves error as bright as damage.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{figures/recon.pdf}
+\caption{Trained ViTMAE (prefix-causal, 8 blocks) on web balls: input, output (reconstruction) and squared error
+(shared scale, square-rooted). Four damaged balls, then two normal ones.}
+\label{fig:recon}
+\end{figure}
+
+\textbf{Limits.} With 104 damaged balls, AUROC gaps under 0.05 are noise. Web photos are studio and product
+shots unlike the training crops, so the validation threshold did not transfer. Each configuration ran once,
+and best scores were picked after seeing web results, so they are slightly optimistic.
+
+\section{Conclusions and Future Work}
+\label{sec:conclusions}
+Damaged golf balls can be detected without examples of damage, but synthetic damage greatly overstates how
+well. All three approaches reach 0.98--0.99 AUROC on heavy synthetic damage but 0.82--0.92 on real web
+photos, where PatchCore's mean anomaly map is best (0.923 AUROC, 69\% caught at 6\% false alarms) without any
+training. The 14M-parameter autoencoder ties the trained ViTMAE decoders, whose depth and attention pattern
+made little difference. Next steps are a larger real test set with a real validation split, color input for mud and
+grass stains, training balls with prints and logos, and a ball detector to process whole images.
+
+\clearpage
+\bibliography{paper}
+\bibliographystyle{cs541}
+
+\onecolumn
+\appendix
+\section{All scores}
+\label{app:full}
+
+\begin{table}[h]
+\caption{All scores. Web: 104 real damaged vs 171 normal web balls, AUROC with a 95\% bootstrap
 interval, caught / flagged at the web-calibrated threshold. Synthetic: 241 normal test balls vs their
 synthetically damaged copies, caught / flagged at the validation threshold. For PatchCore, ``ball'' is
 anomalib's score (its most anomalous patch) and mean / peak are taken over its anomaly map. Parameters are
 trained / total.}
-\label{tab:main}
+\label{tab:full}
 \vskip 0.1in
 \begin{center}
 \begin{small}
@@ -250,7 +376,7 @@ trained / total.}
  & & & \multicolumn{2}{c}{Web (real damage)} & \multicolumn{2}{c}{Synthetic damage} \\
 Model & Params & Score & AUROC [95\% CI] & Caught / flagged & AUROC & Caught / flagged \\
 \hline
-PatchCore & 0 / 69M & ball & 0.845 [0.80, 0.89] & 13\% / 6\% & 0.986 & 86\% / 2\% \\
+PatchCore & 0 / 25M & ball & 0.845 [0.80, 0.89] & 13\% / 6\% & 0.986 & 86\% / 2\% \\
  & & map mean & \textbf{0.923} [0.89, 0.95] & \textbf{69\%} / 6\% & 0.967 & 58\% / 2\% \\
  & & map peak & 0.863 [0.82, 0.91] & 18\% / 6\% & 0.987 & 82\% / 2\% \\
 \hline
@@ -273,36 +399,12 @@ Image statistics & 0 / 0 & Laplacian & 0.775 [0.72, 0.83] & 25\% / 6\% & \textbf
 \end{small}
 \end{center}
 \vskip -0.1in
-\end{table*}
+\end{table}
 
-\section{Experiment}
-\label{sec:experiment}
-\textbf{Splits.} Every model is trained on the 2,088 normal training crops of the cleaned set.
-The 402 normal validation crops are used for early stopping. We keep each source dataset's original split,
-so near-identical frames from one video can still fall into different splits.
+\section{Small autoencoder sweep}
+\label{app:sweep}
 
-\textbf{Test sets.} The main test set is the 275 real web balls (Section~\ref{sec:proposed_method}). As a
-sanity check we also paint synthetic damage onto a copy of every normal test ball: several scratches, jagged
-cracks, gouges, noisy scuff patches and black broken-off chunks. The damage is deterministic, so every model
-is scored on the same 241 normal and 241 damaged balls. It is deliberately heavy and, as the results show,
-much easier to detect than real damage.
-
-\textbf{Metrics.} Each model gives one score per ball (Section~\ref{sec:proposed_method}). We report AUROC,
-the probability that a damaged ball scores higher than a normal one, which needs no threshold, with a 95\%
-bootstrap interval over balls on the web set. To measure one realistic operating point we also set a
-threshold aiming for 5\% false alarms and report the share of damaged balls \emph{caught} and of normal
-balls wrongly \emph{flagged}. On the synthetic set the threshold is the 95th percentile of the normal
-validation balls. On the web set that threshold sits too high, because the sharp web product photos score
-lower than the blurrier validation crops: no model caught more than 28\% of real damage with it. We
-therefore calibrate the web threshold on normal web balls: it is the 95th percentile of a random half of
-them, false alarms are measured on the other half, and both rates are averaged over 200 random splits. No
-damaged ball is used to set it. For the reconstruction models we compute all of these for four scores: MSE or
-$1-$SSIM, each as a mean or a peak. SSIM results can be misleading: an untrained, randomly initialized
-autoencoder reaches 0.982 SSIM-peak AUROC on synthetic damage and 0.792 SSIM-mean AUROC on real damage, about
-the same as the trained one. We therefore compare the models mainly on MSE scores, and add two controls: the
-untrained autoencoder, and plain image statistics with no model.
-
-\begin{table}[t]
+\begin{table}[h]
 \caption{Search space of the small autoencoder's Bayesian sweep, and the best configuration found. Learning
 rate and weight decay are sampled log-uniformly.}
 \label{tab:sweep}
@@ -330,24 +432,10 @@ Augmentation & on, off & on \\
 \vskip -0.1in
 \end{table}
 
-\textbf{Runs.} For the small autoencoder, the sweep searched the space in Table~\ref{tab:sweep}. Each trial
-trained for up to 40 epochs, with Hyperband stopping weak trials early; the sweep ran 29 trials.
-The sweep minimizes validation reconstruction error, which does not measure detection, so we scored the best
-configuration with the detection metrics afterwards. For ViTMAE, we score the pretrained decoder without any
-training (zero-shot), both as released and under the prefix-causal mask, and train eight decoders that vary
-attention, depth and initialization (Table~\ref{tab:ablation}). Each decoder is trained with AdamW
-(learning rate $1.5\times10^{-4}$, batch size 32, one seed) under two budgets: 40 epochs with early-stopping
-patience 5, and 100 epochs with patience 10, stopping on the masked validation loss. PatchCore is fitted once
-on the training balls and scores with 9 nearest neighbors. All models were scored on both test sets with
-the same code. The models were chosen before scoring on the web set, but we report every score of each,
-so the best score on the web set is picked after the fact.
-% TODO: hardware (GPU type) and training times
+\section{ViTMAE decoder study}
+\label{app:vitmae}
 
-\section{Results}
-\label{sec:results}
-
-
-\begin{table}[t]
+\begin{table}[h]
 \caption{ViTMAE decoder ablation, 100-epoch runs: web AUROC on real damage, and synthetic MSE-mean AUROC for
 reference. The 40-epoch results are in Appendix~\ref{app:grid}.}
 \label{tab:ablation}
@@ -380,30 +468,6 @@ Upconv, random init & 12.8M & 0.825 & 0.759 & 0.798 & 0.987 \\
 \vskip -0.1in
 \end{table}
 
-\textbf{Synthetic damage hides large differences.} Table~\ref{tab:main} compares the three approaches. On
-synthetic damage every trained model reaches 0.98--0.99 AUROC, and so does a plain image statistic, the
-Laplacian energy of the ball (0.990): the painted damage adds sharp edges, which no normal ball has. On
-real damage the same models fall to 0.82--0.85 on their MSE mean, and the ranking changes.
-
-\textbf{PatchCore's anomaly-map mean is best on real damage.} It reaches 0.923 AUROC and catches 69\% of
-damaged web balls at 6\% false alarms, against at most 41\% for a reconstruction model's MSE mean. On
-the same balls (paired bootstrap) it beats the ViTMAE SSIM means by 0.056 (95\% interval $+0.011$ to
-$+0.104$), the trained ViTMAE's MSE mean by 0.072 and the small autoencoder's by 0.103. Other differences
-between the models are within noise. This score was singled out after seeing the web results, and
-PatchCore's own ball score (0.845) is not better than the reconstruction models.
-
-\textbf{The small autoencoder ties the trained ViTMAE.} Its MSE mean (0.820) is 0.030 below the trained
-ViTMAE decoder (0.850), and the bootstrap intervals overlap almost completely. It does this with about 24
-times fewer parameters, no pretraining and no memory bank.
-
-\textbf{Mean scores, not peaks, work on real damage.} The mean scores catch 36--69\% of real damage at 6\%
-false alarms; the MSE peaks catch only 8--12\%, because a few normal balls with brand text have high peaks.
-On synthetic damage the peaks were as good as the means.
-
-\textbf{Only MSE depends on training.} The untrained autoencoder matches the trained one on SSIM mean
-(0.792 vs 0.796), but its MSE mean is below chance (0.308). SSIM measures local image structure that damage
-changes whatever the reconstruction; only the MSE scores show what the model learned.
-
 \textbf{Pretraining transfers, but training the decoder adds little.} The frozen ImageNet encoder never saw a
 golf ball, yet the released decoder, without any training, already reaches 0.826 MSE-mean AUROC on real
 damage (Table~\ref{tab:ablation}). Training a decoder raises this only to 0.825--0.851, a spread well within
@@ -418,55 +482,7 @@ against 0.858--0.868 for the pretrained 8-block decoders.
 the validation loss of every decoder, but moved every web MSE-mean AUROC by at most 0.005. Four decoders were
 still improving at epoch 100 (Appendix~\ref{app:grid}).
 
-\textbf{Validation thresholds do not transfer.} Even within the synthetic set, normal test balls score lower
-than normal validation balls on the mean scores, so the validation threshold flags 0--2\% of normal test
-balls instead of 5\%, and the SSIM means catch only 10--29\% of damaged balls despite AUROCs of 0.91--0.95.
-On the web set the gap is larger, which is why we calibrate its threshold on web normals.
-
-\section{Discussion}
-\label{sec:discussion}
-\textbf{Synthetic damage is not a substitute for real damage.} Every approach, including a decoder never
-trained on golf balls and a single image statistic, scores near the ceiling on synthetic damage, so that set
-cannot tell the methods apart. The painted damage is large and high-contrast, while real damage ranges
-from faint scuffs and dirt to cracks, and much of it is subtle. On real damage the MSE means and PatchCore's ball score drop by
-0.14--0.16 AUROC, the best score changes, and the peak scores that suited the small painted marks fail. Synthetic damage remains useful as a
-quick check that a model runs, not to choose between models.
-
-\textbf{Failure cases.} The normal web balls scored highest by the small autoencoder and PatchCore carry brand names or stripes, which
-the plain training balls rarely show. The missed defects include faint scuffs, but also some clearly visible
-cracks and worn covers. Converting to grayscale also discards the color of mud and grass stains.
-
-\textbf{Limits of the comparison.} The web set is small (104 damaged balls), so differences under about 0.05
-AUROC are within noise, and its images are stock and product photos with studio lighting, unlike the
-training crops. This is also why the validation threshold did not transfer; the web-calibrated threshold is
-estimated from about 85 normal balls per split and is somewhat noisy. Each configuration was trained once,
-and we compared about 20 ViTMAE runs on the test sets, so the best number is slightly optimistic, as is
-PatchCore's map mean, which was picked after seeing the web results.
-
-\textbf{Implications.} On real damage the feature-based PatchCore, with no training at all, was clearly
-best. Among reconstruction models, a small network trained from scratch was as good as a large pretrained
-encoder with a trained decoder, and needs only 14M parameters and no memory bank.
-
-\section{Conclusions and Future Work}
-\label{sec:conclusions}
-We asked whether damaged golf balls can be detected without examples of damage, and whether a small network can
-match large pretrained ones. On heavy synthetic damage, all three approaches (PatchCore, a frozen ViTMAE with
-finetuned decoders, and a 14M-parameter autoencoder) reach 0.98--0.99 AUROC. On a set of
-real damaged balls from the web they reach 0.82--0.92: PatchCore's mean anomaly map is best (0.923 AUROC,
-69\% caught at 6\% false alarms), and the small autoencoder ties the trained ViTMAE decoders at a fraction of
-their size. Within ViTMAE, decoder depth and attention pattern made little difference. Real damage can be
-detected without examples of it, but synthetic damage greatly overstates how well. Next steps are a larger
-real test set with a separate real validation set for
-choosing models and thresholds; colored images to see mud and grass stains; and training data that includes
-printed and logo balls. Beyond that, a ball detector could feed crops to the defect model to process whole
-images.
-
-\bibliography{paper}
-\bibliographystyle{cs541}
-
-\onecolumn
-\appendix
-\section{Full ViTMAE grid results}
+\subsection{Full grid results}
 \label{app:grid}
 
 \begin{table}[h]
