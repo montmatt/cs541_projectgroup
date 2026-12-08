@@ -4,6 +4,7 @@ results/web_test/<model>.csv (one row per ball: split, defect, file, the 4 metri
 scripts/web_test/tables.py turns them into the comparison tables.
 
 uv run scripts/web_test/score_models.py [--only small-ae vitmae-zero-shot ...]
+uv run scripts/web_test/score_models.py --grid   # all pulled ViTMAE decoders -> results/web_test/grid/ (tables.py --dir results/web_test/grid)
 ViTMAE decoders come from checkpoints/ (uv run scripts/vitmae/hf_checkpoints.py pull --pattern "*d8_pretrained_ep100.pt").
 """
 import argparse
@@ -60,10 +61,23 @@ MODELS = {
 }
 
 
+def grid():
+    """Every ViTMAE grid decoder in checkpoints/ (hf_checkpoints.py pull) + the causal zero-shot row."""
+    from golf.vitmae import build
+    g = {f"grid/{p.stem}": (lambda p=p: mae(p.name)) for p in sorted(CK.glob("mae_*.pt"))}
+    g["grid/zero-shot-causal"] = lambda: build("causal", eval_mask="keep")
+    return g
+
+
 def main():
     p = argparse.ArgumentParser()
     p.add_argument("--only", nargs="+", choices=MODELS)
+    p.add_argument("--grid", action="store_true", help="score the whole ViTMAE grid into results/web_test/grid/")
     a = p.parse_args()
+    if a.grid:
+        MODELS.clear()
+        MODELS.update(grid())
+        (OUT / "grid").mkdir(parents=True, exist_ok=True)
     OUT.mkdir(parents=True, exist_ok=True)
     dev = get_device()
     val, test, web = golf_balls("val"), golf_balls("test"), web_test()
