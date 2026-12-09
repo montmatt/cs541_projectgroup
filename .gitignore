@@ -7,8 +7,6 @@ __pycache__
 .idea/
 checkpoints
 wandb/
-checkpoints
-wandb
 mae_preview.png
 defects_preview.png
 report/build
