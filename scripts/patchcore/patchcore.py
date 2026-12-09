@@ -12,10 +12,11 @@ Nothing is trained (anomalib: no optimizer, one epoch).
 
 Ours:
   - the grey crops are repeated to the 3 channels the ImageNet backbone expects, before the pre-processor
-  - evaluation: the team's protocol (as eval_vitmae.py) instead of anomalib's Evaluator: threshold = 95th
-    percentile of normal val scores, heavy damage (golf_dataset.Defective, scuff noise seeded), defect sizes 1-5
+  - evaluation: the team's protocol (golf.sized_eval, as eval_vitmae.py) instead of anomalib's Evaluator:
+    threshold = 95th percentile of normal val scores, heavy damage (golf.dataset.Defective, scuff noise
+    seeded), defect sizes 1-5
   - scores: "patchcore" = anomalib's ball score; "patchcore map mean" / "patchcore map peak" = its anomaly
-    map, resized to the 128x128 crop, then averaged over the ball / max of the 9x9-blurred map (as evaluate.py's
+    map, resized to the 128x128 crop, then averaged over the ball / max of the 9x9-blurred map (as golf.metrics'
     mse mean / mse peak)
   - pictures: PatchCore reconstructs nothing, so where ViT-MAE shows reconstructions we show anomaly maps,
     scaled against normal val balls: black = a typical normal ball (median "map mean"), white = the
@@ -34,8 +35,8 @@ size, every test ball's scores (ball_scores) and pictures (ball_images/*: input 
 Saves the bank to checkpoints/patchcore-c<percent>[-fp16][-s<size>][-n<k>][-<tag>]/bank.pth, next to
 grid*.png, balls.csv and balls/*.png.
 
-uv run scripts/patchcore.py [--coreset 0.1] [--num-neighbors 9] [--precision float32] [--image-size 256]
-uv run scripts/patchcore.py --precision float16 --image-size 224      # fits a 12 GB GPU
+uv run scripts/patchcore/patchcore.py [--coreset 0.1] [--num-neighbors 9] [--precision float32] [--image-size 256]
+uv run scripts/patchcore/patchcore.py --precision float16 --image-size 224      # fits a 12 GB GPU
 """
 import argparse
 import csv
@@ -48,11 +49,10 @@ import wandb
 from anomalib.models.image.patchcore.lightning_model import Patchcore
 from torch.utils.data import DataLoader
 
-from golf.common import ROOT
-from eval_vitmae import SIZES, Frozen, SizedDefective, grid_balls, to_image
-from golf.metrics import auroc, get_device
+from golf.common import ENTITY, PROJECT, ROOT
 from golf.dataset import golf_balls
-from golf.common import ENTITY, PROJECT
+from golf.metrics import auroc, get_device
+from golf.sized_eval import SIZES, Frozen, SizedDefective, grid_balls, to_image
 
 NAMES = ("patchcore", "patchcore map mean", "patchcore map peak")
 
@@ -129,7 +129,7 @@ def results(sv, s0, s1):
 
 @torch.no_grad()
 def make_grid(pc, dev, shade, size=None, n=8):
-    """Rows: normal / anomaly map / defective / anomaly map, the balls of eval_vitmae.make_grid."""
+    """Rows: normal / anomaly map / defective / anomaly map, the balls of golf.sized_eval.make_grid."""
     test = golf_balls("test")
     rows = []
     for ds in (test, SizedDefective(test, size) if size else Frozen(test)):
@@ -140,7 +140,7 @@ def make_grid(pc, dev, shade, size=None, n=8):
 
 def score_balls(pc, ds, dev, size, balls, folder, shade):
     """scores(), appending one dict per ball to `balls` and, with a folder, saving each ball's
-    input | anomaly map strip there (as eval_vitmae.score_balls). size 0 = normal ball."""
+    input | anomaly map strip there (as golf.sized_eval.score_balls). size 0 = normal ball."""
     s, maps = scores(pc, ds, dev, maps=True) if folder else (scores(pc, ds, dev), None)
     for i in range(len(ds)):
         row = {"ball": i, "size": size, **{name: s[k][i].item() for k, name in enumerate(NAMES)}}
