@@ -1,49 +1,22 @@
-"""PatchCore (Roth et al., "Towards Total Recall in Industrial Anomaly Detection", CVPR 2022) on golf balls,
-using anomalib 2.8.0's implementation:
-https://anomalib.readthedocs.io/en/latest/markdown/guides/reference/models/image/patchcore.html
+"""PatchCore on golf balls, using anomalib 2.8.0's implementation
+(https://anomalib.readthedocs.io/en/latest/markdown/guides/reference/models/image/patchcore.html).
 
-We follow anomalib's Lightning Patchcore step by step, just without the Lightning trainer:
-  1. Patchcore(...) builds the model (wide_resnet50_2, features from layer2 and layer3, 10% coreset,
-     9 neighbours) and its pre-processor (resize to 256x256 and ImageNet normalization, no centre crop).
-  2. Like training_step: every batch of normal training balls goes through the model in train mode,
-     which stores their patch features.
-  3. fit() calls model.subsample_embedding, which picks a k-center-greedy coreset of those features.
-     That coreset is the memory bank.
-  4. Like validation_step: in eval mode the model gives each ball a score (the reweighted distance of
-     its most unusual patch) and an anomaly map.
-Nothing is actually trained: anomalib uses no optimizer and a single epoch.
+Nothing is trained. We run every normal training ball through a pretrained WideResNet-50 and keep a 10%
+sample (the coreset) of their patch features as a memory bank. A test ball's score is how far its most
+unusual patch is from anything in the bank.
 
-What we do differently:
-  - The grayscale crops are copied into the 3 channels the ImageNet backbone expects, before
-    pre-processing.
-  - We evaluate with the team's protocol (golf.sized_eval, as in eval_vitmae.py) instead of anomalib's
-    Evaluator. The threshold is the 95th percentile of the normal validation scores, and we test on the
-    heavy damage (golf.dataset.Defective, with seeded scuff noise) and on defect sizes 1-5.
-  - There are three scores. "patchcore" is anomalib's own ball score. "patchcore map mean" and
-    "patchcore map peak" come from its anomaly map, resized to the 128x128 crop: the average over the
-    ball, and the maximum after a 9x9 blur. They match the mse mean and mse peak scores in golf.metrics.
-  - PatchCore doesn't reconstruct anything, so where the ViT-MAE runs show reconstructions we show
-    anomaly maps. They're scaled against the normal validation balls: black is a typical normal ball
-    (the median "map mean") and white is the "map peak" threshold (the 95th percentile of normal
-    peaks), so only unusual patches light up.
-  - numpy is seeded as well, because anomalib's coreset step draws random numbers from it. Without
-    that, every run would come out slightly different.
+We use anomalib's model but not its trainer or evaluator: scoring follows the team's protocol
+(golf.sized_eval), so the results line up with the ViT-MAE runs. There are three scores: anomalib's own
+ball score, plus the mean and the blurred peak of its anomaly map, like golf.metrics' mse mean and peak.
 
-GPU memory: step 2 keeps every training patch on the GPU (2088 balls x 1024 patches x 1536 numbers),
-and step 3 stacks them into a second copy, so the peak is about twice that:
-  float32 at 256 (anomalib's default) ~26 GB    float16 at 256 ~13 GB    float16 at 224 ~10 GB
-On a 12 GB card, use --precision float16 --image-size 224 (both are anomalib options).
+Memory: the GPU holds every training patch twice while the bank is built, about 26 GB at anomalib's
+default settings. On a 12 GB card, use --precision float16 --image-size 224.
 
-Results go to the team wandb (group "patchcore"; --entity/--project to log somewhere else, --no-wandb
-to skip). The keys are the same as in train_vitmae_base.py, so the panels line up: the scores,
-"reconstructions" and "reconstructions_size_*" (here they show normal / anomaly map / defective /
-anomaly map), by_size/* against defect size, and every test ball's scores (ball_scores) and pictures
-(ball_images/*: input and anomaly map) at every size.
-The memory bank is saved to checkpoints/patchcore-c<percent>[-fp16][-s<size>][-n<k>][-<tag>]/bank.pth,
-next to grid*.png, balls.csv and balls/*.png.
+Logs to the team wandb (group "patchcore", --no-wandb to skip) and saves the bank and pictures to
+checkpoints/patchcore-c<percent>[-fp16][-s<size>][-n<k>][-<tag>]/.
 
 uv run scripts/patchcore/patchcore.py [--coreset 0.1] [--num-neighbors 9] [--precision float32] [--image-size 256]
-uv run scripts/patchcore/patchcore.py --precision float16 --image-size 224      # fits a 12 GB GPU
+uv run scripts/patchcore/patchcore.py --coreset 0.01 --precision float16 --image-size 224   # the paper's run
 """
 import argparse
 import csv
