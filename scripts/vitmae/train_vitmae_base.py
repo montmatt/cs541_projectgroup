@@ -1,25 +1,30 @@
-"""ViT-MAE base: Meta's pretrained encoder, frozen; only the decoder is trained on normal golf balls.
+"""ViT-MAE base: keep Meta's pretrained encoder frozen and train only the decoder, on normal golf balls.
 
-  - model: golf.models_mae.mae_vit_base_patch16 (ViT-B/16, 224x224, RGB; decoder 512d x 8), with
-    small compatibility edits (newer timm/numpy, non-RGB channel counts)
-  - init: Meta's released encoder+decoder weights (mae_visualize_vit_base.pth);
-    --random-decoder keeps the pretrained encoder but starts the decoder from random init
-  - frozen: patch embed, cls token, encoder blocks and norm. Trained: decoder_* and mask_token
-  - data: cleaned crops with golf.dataset's augmentation (flips + brightness), resized to 224,
-    repeated to 3 channels, ImageNet-normalized
-  - loss: MAE's masked-patch MSE, counted only on ball pixels
-  - optim: AdamW(betas=(0.9, 0.95)), fixed lr, early stopping on val loss with fixed masks
+  - Model: golf.models_mae.mae_vit_base_patch16 (ViT-B/16 with 224x224 RGB input and a decoder of 8
+    blocks of width 512), with small edits so it works with newer timm/numpy and non-RGB images.
+  - Starting weights: Meta's released encoder and decoder (mae_visualize_vit_base.pth). With
+    --random-decoder the encoder is still pretrained, but the decoder starts from random weights.
+  - Frozen: the patch embedding, cls token, encoder blocks and encoder norm. Trained: everything named
+    decoder_*, and mask_token.
+  - Data: the cleaned crops with golf.dataset's flips and brightness changes, resized to 224, copied to 3
+    channels and normalized with ImageNet statistics.
+  - Loss: MAE's MSE on the masked patches, counted only on ball pixels.
+  - Optimizer: AdamW with betas (0.9, 0.95) and a fixed learning rate. Training stops early once the
+    validation loss (measured with fixed masks) stops improving.
 
-Saves the full model to checkpoints/vitmae-base-decoder[-random|-zero-shot]-e<epochs>[-<tag>]/best.pth,
-for eval_vitmae.py. The wandb run has the same name: type, then epochs (the --epochs limit; early
-stopping may end sooner, see epochs_run in the summary).
+The model is saved to checkpoints/vitmae-base-decoder[-random|-zero-shot]-e<epochs>[-<tag>]/best.pth,
+which eval_vitmae.py can score, and the wandb run gets the same name. The e<epochs> part is the --epochs
+limit; early stopping may end the run sooner (epochs_run in the summary says when).
 
-Logs to the team wandb (ENTITY/PROJECT from golf/common.py, group "vitmae-base"): per-epoch losses, then the
-defect scores (golf.sized_eval, same scoring as eval_vitmae.py), Daniel's four-row reconstruction grid, the same balls
-in one picture per defect size (reconstructions_size_*), MSE/SSIM results against defect size 1-5
-(by_size/*), and every test ball's scores (ball_scores) and pictures (ball_images/*) at every size; also
-saved as balls.csv and balls/*.png next to the checkpoint.
---no-wandb skips logging; WANDB_MODE=offline logs locally without uploading.
+The run logs to the team wandb (ENTITY/PROJECT from golf/common.py, group "vitmae-base"):
+  - the train and val loss of every epoch
+  - the defect scores, computed with golf.sized_eval the same way as eval_vitmae.py
+  - Daniel's four-row reconstruction grid, plus the same balls once per defect size
+    (reconstructions_size_*)
+  - MSE/SSIM results against defect sizes 1-5 (by_size/*)
+  - every test ball's scores (ball_scores) and pictures (ball_images/*) at every size, also saved as
+    balls.csv and balls/*.png next to the checkpoint
+--no-wandb turns logging off; WANDB_MODE=offline logs locally without uploading.
 
 uv run scripts/vitmae/train_vitmae_base.py [--epochs 40] [--random-decoder] [--tag T]
 uv run scripts/vitmae/train_vitmae_base.py --zero-shot     # score Meta's decoder as released, no training
@@ -60,13 +65,14 @@ def build_model(random_decoder=False):
         own = model.state_dict()
         sd = {k: own[k] if is_decoder(k) else v for k, v in sd.items()}
     model.load_state_dict(sd, strict=True)
-    for name, q in model.named_parameters():  # the decoder's sin-cos pos_embed stays fixed, as in MAE
+    for name, q in model.named_parameters():  # the decoder's sin-cos position embedding stays fixed, as in MAE
         q.requires_grad_(is_decoder(name) and name != "decoder_pos_embed")
     return model
 
 
 def preprocess(x):
-    """[N,1,128,128] in [0,1] -> [N,3,224,224] ImageNet-normalized (same as golf.sized_eval.Reconstructor)."""
+    """Turn [N,1,128,128] balls in [0,1] into the [N,3,224,224] ImageNet-normalized input the model
+    expects (the same steps as golf.sized_eval.Reconstructor)."""
     x = F.interpolate(x, 224, mode="bicubic", align_corners=False).clamp(0, 1).expand(-1, 3, -1, -1)
     mean, std = (torch.tensor(v, device=x.device).view(1, 3, 1, 1) for v in (MEAN, STD))
     return (x - mean) / std
@@ -82,7 +88,7 @@ def ball_loss(model, x, ball, mask_ratio):
     img = preprocess(x)
     pred, mask = forward(model, img, mask_ratio)
     ball = F.interpolate(ball, 224, mode="nearest").expand(-1, 3, -1, -1)
-    w = model.patchify(ball) * mask[..., None]  # inside the ball AND in a masked patch
+    w = model.patchify(ball) * mask[..., None]  # only pixels that are inside the ball and in a masked patch
     return ((pred - model.patchify(img)) ** 2 * w).sum() / w.sum().clamp(min=1)
 
 
@@ -99,7 +105,8 @@ def val_loss(model, ds, dev, mask_ratio):
 
 @torch.no_grad()
 def save_grid(model, ds, dev, mask_ratio, path, k=8):
-    """Rows: original / visible patches / reconstruction (visible patches + predicted ones)."""
+    """Save a picture with three rows: the original balls, the patches the model could see, and the
+    reconstruction (the visible patches plus the predicted ones)."""
     model.eval()
     x, ball = (torch.stack(t).to(dev) for t in zip(*(ds[i] for i in range(k))))
     with fixed_rng(dev):
@@ -200,32 +207,32 @@ def main():
 
     run.summary.update({"best_val_loss": best, "best_epoch": best_epoch, "epochs_run": epoch,
                         "checkpoint": f"{a.out}/best.pth"})
-    ev.Defective = Frozen  # seeded scuff noise (golf.sized_eval.Frozen), as in eval_vitmae.py
+    ev.Defective = Frozen  # use the seeded scuff noise (golf.sized_eval.Frozen), as eval_vitmae.py does
     recon = Reconstructor(model).to(dev).eval()
     scores = ev.evaluate(recon, dev)
-    # run.log, not just the summary: wandb builds charts only from logged metrics
+    # use run.log, not just the summary: wandb only draws charts for logged metrics
     grid, size_grids = make_grid(recon, dev), make_size_grids(recon, dev)
     grid.save(out / "grid.png")
     for size, g in size_grids.items():
         g.save(out / f"grid_size{size}.png")
     run.log({**scores, "reconstructions": wandb.Image(grid, caption="normal / recon / defective / recon"),
-             **{f"reconstructions_size_{size}": wandb.Image(  # no "/": stays in the Media section
+             **{f"reconstructions_size_{size}": wandb.Image(  # no "/", so it stays in the Media section
                  g, caption=f"size {size}: normal / recon / defective / recon") for size, g in size_grids.items()}})
-    # defect size (1-5) on the x-axis: one line chart per MSE/SSIM metric
+    # put defect size (1-5) on the x-axis: one line chart per MSE/SSIM metric
     run.define_metric("defect_size")
     run.define_metric("by_size/*", step_metric="defect_size")
     balls = []
     for row in evaluate_sizes(recon, dev, balls=balls, folder=None if a.no_ball_images else out / "balls"):
         run.log(row)
-    # every test ball x (normal = size 0, sizes 1-5), one row each
+    # one row for every test ball at every size (size 0 = the normal ball)
     with open(out / "balls.csv", "w", newline="") as f:
         w = csv.DictWriter(f, balls[0].keys())
         w.writeheader()
         w.writerows(balls)
-    # numbers only: pictures are separate panels below, so the table doesn't depend on them loading
+    # numbers only; the pictures go in separate panels below, so the table works even if they don't load
     columns = [k for k in balls[0] if k != "image"]
     run.log({"ball_scores": wandb.Table(columns=columns, data=[[b[k] for k in columns] for b in balls])})
-    if not a.no_ball_images:  # one panel per size; wandb allows ~100 images per step, so page through steps
+    if not a.no_ball_images:  # one panel per size; wandb shows ~100 images per step, so spread them out
         per_size = {}
         for b in balls:
             per_size.setdefault(b["size"], []).append(b)

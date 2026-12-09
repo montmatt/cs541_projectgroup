@@ -1,12 +1,12 @@
-"""Score ViT-MAE checkpoints with the team's defect evaluation (golf.metrics + golf.sized_eval), so the
-numbers line up with the conv AE and the ViT-L decoder study.
+"""Score ViT-MAE checkpoints with the same defect evaluation as the rest of the team (golf.metrics and
+golf.sized_eval), so the numbers can be compared with the conv autoencoder and the ViT-L decoder study.
 
 uv run scripts/vitmae/eval_vitmae.py checkpoints/vitmae.pt checkpoints/vitmae-base/best.pth
-uv run scripts/vitmae/eval_vitmae.py <ckpt> --heads 3 4      # encoder/decoder heads (not stored in weights)
+uv run scripts/vitmae/eval_vitmae.py <ckpt> --heads 3 4      # head counts aren't stored in the weights
 
-Reconstruction (golf.sized_eval.Reconstructor) follows golf.vitmae.GolfMAE.forward: 4 fixed complementary
-masks, every patch predicted only while hidden (a visible patch would just copy the defect through),
-predictions averaged.
+Each ball is reconstructed the same way as golf.vitmae.GolfMAE.forward: 4 passes with fixed,
+complementary masks. A patch's prediction is only used while that patch is hidden (a visible patch would
+just copy the defect straight through), and the predictions are averaged.
 """
 import argparse
 from functools import partial
@@ -22,8 +22,9 @@ from golf.metrics import evaluate, get_device
 from golf.models_mae import MaskedAutoencoderViT
 from golf.sized_eval import Frozen, Reconstructor, evaluate_sizes
 
-# embed_dim -> (encoder, decoder) heads: ViT-B (Meta), train_vitmae.build_model, checkpoints-v1 (its
-# config was never committed; 3/4 is the combination with by far the lowest masked val loss)
+# Checkpoints don't store head counts, so look them up by embedding size: (encoder, decoder) heads for
+# Meta's ViT-B, train_vitmae.build_model and checkpoints-v1. checkpoints-v1's config was never committed;
+# 3/4 is our best guess, since it gave by far the lowest masked val loss.
 HEADS = {768: (12, 16), 512: (8, 4), 192: (3, 4)}
 
 
@@ -39,7 +40,7 @@ def load_model(path, heads=None):
     heads = heads or HEADS.get(dim)
     if heads is None:
         raise SystemExit(f"{path}: unknown embed dim {dim}, pass --heads ENC DEC")
-    # Meta's factory uses eps 1e-6; train_vitmae.py uses the LayerNorm default
+    # Meta's model factory uses LayerNorm eps 1e-6; train_vitmae.py uses the default
     norm = partial(nn.LayerNorm, eps=1e-6) if chans == 3 else nn.LayerNorm
     model = MaskedAutoencoderViT(
         img_size=int((sd["pos_embed"].shape[1] - 1) ** .5) * p, patch_size=p, in_chans=chans, embed_dim=dim,
@@ -52,7 +53,8 @@ def load_model(path, heads=None):
 
 @torch.no_grad()
 def leak_check(model, dev):
-    """A hidden patch must not influence its own prediction: change it, the prediction must not move."""
+    """Make sure a hidden patch can't influence its own prediction: if we change the patch, the
+    prediction shouldn't move."""
     x, _ = next(iter(DataLoader(golf_balls("test"), 2)))
     m, order = model.mae, torch.cat(list(model.groups))
     keep = len(model.groups[0])
@@ -73,7 +75,7 @@ if __name__ == "__main__":
                    help="keep: 1/4 visible per pass, as in training; hide: 1/4 hidden")
     p.add_argument("--sizes", action="store_true", help="also score defect sizes 1-5")
     a = p.parse_args()
-    ev.Defective = Frozen  # evaluate() looks the name up in its own module
+    ev.Defective = Frozen  # evaluate() looks up Defective in golf.metrics, so swap in the seeded version there
     dev = get_device()
     for path in a.checkpoints:
         print(f"\n{path}  (eval mask {a.eval_mask})", flush=True)
@@ -81,4 +83,4 @@ if __name__ == "__main__":
         leak_check(model, dev)
         evaluate(model, dev)
         if a.sizes:
-            list(evaluate_sizes(model, dev))  # prints as it goes
+            list(evaluate_sizes(model, dev))  # prints each size as it goes; list() runs it to the end

@@ -1,13 +1,21 @@
-"""Shared ViT-MAE evaluation helpers, used by scripts/vitmae/{eval_vitmae,train_vitmae,train_vitmae_base}.py
-and scripts/patchcore/patchcore.py.
+"""Evaluation helpers shared by the ViT-MAE scripts (scripts/vitmae/eval_vitmae.py, train_vitmae.py,
+train_vitmae_base.py) and the PatchCore script (scripts/patchcore/patchcore.py).
 
-- Reconstructor: wraps a Meta MAE (golf.models_mae) as [N,1,128,128] -> reconstruction, scored with 4 fixed
-  complementary masks (as golf.vitmae.GolfMAE), so golf.metrics works on it unchanged
-- Frozen: golf.dataset.Defective with its scuff noise seeded per ball (the heavy synthetic defect set)
-- SizedDefective / SIZES: the same marks scaled by defect size 1-5 (basic-autoencoder's add_defect)
-- evaluate_sizes, score_balls, make_grid, make_size_grids, grid_balls, to_image: detection vs defect size,
-  per-ball scores and the normal / reconstruction / defective / reconstruction pictures
-- fixed_rng: seed 0 inside a block, then restore the outer RNG (same masks at every eval)
+These used to live in eval_vitmae.py and train_vitmae.py, but scripts shouldn't import each other, so
+they moved here. The code itself is unchanged, so the numbers match earlier runs.
+
+What's in here:
+- Reconstructor turns a Meta MAE into something golf.metrics can score: it takes a batch of 128x128
+  balls and gives back reconstructions of the same size. Like golf.vitmae.GolfMAE, it runs 4 passes with
+  fixed masks and only uses each patch's prediction from the passes where that patch was hidden.
+- Frozen is the heavy synthetic defect set (golf.dataset.Defective) with the scuff noise seeded, so every
+  run gets exactly the same damage.
+- SizedDefective paints the same damage at sizes 1 to 5 (SIZES), to see how small a defect each model
+  can still catch.
+- evaluate_sizes and score_balls score the test balls at every size. make_grid and make_size_grids draw
+  the normal / reconstruction / damaged / reconstruction pictures.
+- fixed_rng runs a block with seed 0 and then puts the random state back, so validation sees the same
+  masks every epoch.
 """
 import random
 from contextlib import contextmanager
@@ -26,8 +34,10 @@ MEAN, STD = (0.485, 0.456, 0.406), (0.229, 0.224, 0.225)
 
 @contextmanager
 def fixed_rng(dev):
-    """Seed 0 inside the block, then restore the outer RNG, so eval uses the same masks every
-    time without resetting training's shuffle/mask/augmentation randomness."""
+    """Run the block with seed 0, then put the random state back the way it was.
+
+    This way every evaluation uses the same masks, while training's shuffling, masking and augmentation
+    carry on as if nothing happened."""
     cpu = dev == "cpu"
     with torch.random.fork_rng(devices=[] if cpu else None, device_type="cuda" if cpu else dev):
         torch.manual_seed(0)
@@ -35,7 +45,7 @@ def fixed_rng(dev):
 
 
 class Reconstructor(nn.Module):
-    """[N,1,128,128] in [0,1] -> reconstruction of the same shape."""
+    """Wraps a MAE so it takes [N,1,128,128] balls in [0,1] and returns reconstructions of the same shape."""
 
     def __init__(self, mae, eval_mask="keep", groups=4):
         super().__init__()
@@ -47,7 +57,8 @@ class Reconstructor(nn.Module):
         self.register_buffer("std", torch.tensor(STD).view(1, 3, 1, 1), persistent=False)
 
     def predict(self, img, order, keep):
-        """MAE forward with a fixed patch order (first `keep` visible) instead of random masking."""
+        """Run the MAE with a fixed patch order instead of random masking. The first `keep` patches in
+        `order` are the visible ones."""
         restore = order.argsort().expand(len(img), -1)
 
         def masking(x, _):
@@ -59,7 +70,7 @@ class Reconstructor(nn.Module):
         try:
             latent, _, ids = self.mae.forward_encoder(img, None)
         finally:
-            del self.mae.random_masking  # back to the class's random masking
+            del self.mae.random_masking  # drop our override so the model goes back to its normal random masking
         return self.mae.forward_decoder(latent, ids)
 
     def forward(self, x):
@@ -84,7 +95,10 @@ class Reconstructor(nn.Module):
 
 
 class Frozen(torch.utils.data.Dataset):
-    """Defective with its scuff noise seeded per item: add_defect's torch.randn uses the global RNG."""
+    """Defective, but with the scuff noise seeded per ball.
+
+    add_defect draws the scuff noise from torch's global random state, so without this the damage would
+    come out slightly different every run."""
 
     def __init__(self, ds):
         self.ds = Defective(ds)
@@ -99,9 +113,11 @@ class Frozen(torch.utils.data.Dataset):
 
 
 def add_sized_defect(img, mask, rng, size):
-    """golfball/dataset.py add_defect from basic-autoencoder, kept as-is so results match plot_sizes.py there:
-    size scales every mark (5 = about the original heavy damage). Known quirk: sc() clamps negative crack
-    steps to +1, so cracks only run down and to the right, even at size 5."""
+    """Copy of add_defect from golfball/dataset.py on the basic-autoencoder branch, kept exactly as it
+    is so the results match plot_sizes.py there.
+
+    `size` scales every mark; size 5 is roughly the original heavy damage. One known quirk: sc() turns
+    negative crack steps into +1, so cracks only ever run down and to the right, even at size 5."""
     shape, scale = img.shape[1:], size / 5
     sc = lambda v: max(1, round(v * scale))
     ys, xs = mask[0].nonzero(as_tuple=True)
@@ -132,7 +148,8 @@ def add_sized_defect(img, mask, rng, size):
 
 
 class SizedDefective(torch.utils.data.Dataset):
-    """Ball i gets the same marks (same places and kinds) at every size, only scaled; scuff noise seeded."""
+    """Gives ball i the same marks (same kinds, same places) at every size; only how big they are
+    changes. The scuff noise is seeded too."""
 
     def __init__(self, ds, size):
         self.ds, self.size = ds, size
@@ -150,30 +167,32 @@ SIZES = (1, 2, 3, 4, 5)
 
 
 def to_image(t):
-    """[1,H,W] or [H,W] in [0,1] -> 8-bit grayscale PIL image."""
+    """Turn a [1,H,W] or [H,W] tensor in [0,1] into an 8-bit grayscale PIL image."""
     return Image.fromarray((t.squeeze().clamp(0, 1).cpu().numpy() * 255).astype(np.uint8))
 
 
 def error_map(x, r, m):
-    """|input - restoration| inside the ball, same fixed scale for every ball (0.5 or more = white)."""
+    """How far the restoration is from the input, inside the ball. Every ball uses the same scale:
+    an error of 0.5 or more shows up white."""
     return ((x - r).abs() * m * 2).clamp(0, 1)
 
 
 @torch.no_grad()
 def restore(model, ds, idx, dev):
-    """Inputs, scoring restorations (masked to the ball) and ball masks of the chosen items, on the CPU."""
+    """Return the chosen balls, their restorations (masked to the ball) and their ball masks, all on the CPU."""
     x, m = (torch.stack(t) for t in zip(*(ds[i] for i in idx)))
     return x, model(x.to(dev)).cpu() * m, m
 
 
 def grid_balls(n, test):
-    """Same choice of test balls as preview_mae.make_grid on dan-vitmae-decoders."""
+    """Pick n test balls spread evenly through the test set (the same ones preview_mae.make_grid
+    picks on dan-vitmae-decoders)."""
     return np.linspace(0, len(test) - 1, n).astype(int).tolist()
 
 
 def make_grid(model, dev, n=8, size=None):
-    """Rows: normal / restoration / damaged / restoration, as in preview_mae.make_grid. Damage: the
-    original heavy kind, or the given defect size."""
+    """Picture with four rows: normal balls, their restorations, the same balls damaged, and those
+    restorations. The damage is the heavy set by default, or the given defect size."""
     test = golf_balls("test")
     rows = []
     for ds in (test, SizedDefective(test, size) if size else Frozen(test)):
@@ -183,13 +202,15 @@ def make_grid(model, dev, n=8, size=None):
 
 
 def make_size_grids(model, dev, n=8, sizes=SIZES):
-    """{size: make_grid picture}, one per defect size, all of the same balls."""
+    """One make_grid picture per defect size, all of the same balls, as {size: picture}."""
     return {size: make_grid(model, dev, n, size) for size in sizes}
 
 
 def score_balls(model, ds, dev, size, balls, folder):
-    """scores(), also appending one dict per ball to `balls` (if given) and, with a folder, saving each
-    ball's input | restoration | error strip there. size 0 = normal ball."""
+    """Same as scores(), but can also keep a record of every ball.
+
+    If `balls` is a list, one dict per ball (with its scores) is appended to it. If `folder` is given, each
+    ball's input, restoration and error map are saved there side by side. Size 0 means a normal ball."""
     outs = []
     hook = model.register_forward_hook(lambda mod, args, y: outs.append(y.cpu())) if folder else None
     try:
@@ -212,10 +233,14 @@ def score_balls(model, ds, dev, size, balls, folder):
 
 
 def evaluate_sizes(model, dev, sizes=SIZES, balls=None, folder=None):
-    """Detection vs defect size. Yields one flat dict per size: defect_size, and for each MSE/SSIM score
-    by_size/<score>/{auroc, caught, defect_score, normal_score} (the last two: average over the test balls).
-    The threshold (95th percentile of normal val scores) doesn't depend on the size.
-    balls/folder: also collect every test ball's scores / save its images, see score_balls."""
+    """Check how well the model catches defects of each size.
+
+    Yields one dict per size: defect_size, plus by_size/<score>/{auroc, caught, defect_score, normal_score}
+    for each MSE/SSIM score. The last two are averages over the test balls. The threshold is the 95th
+    percentile of the normal validation scores, so it's the same at every size.
+
+    Pass `balls` and/or `folder` to also collect every test ball's scores or save its pictures (see
+    score_balls)."""
     val, test = golf_balls("val"), golf_balls("test")
     if folder:
         folder.mkdir(parents=True, exist_ok=True)
