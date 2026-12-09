@@ -29,7 +29,7 @@
 
 % Packages hyperref and algorithmic misbehave sometimes.  We can fix
 % this with the following command.
-\newcommand{\theHalgorithm}{\arabic{algorithm}}
+% \newcommand{\theHalgorithm}{\arabic{algorithm}}
 
 \usepackage[accepted]{cs541}
 
@@ -68,7 +68,10 @@
 \icmlaffiliation{wpi}{Worcester Polytechnic Institute}
 
 % TODO: add a corresponding author and their email, or delete this line
-%\icmlcorrespondingauthor{Name}{email@wpi.edu}
+\icmlcorrespondingauthor{Neel Awsare}{nawsare@wpi.edu}
+\icmlcorrespondingauthor{Daniel Gwon}{dgwon@wpi.edu}
+\icmlcorrespondingauthor{Matthew Montero}{mfmontero@wpi.edu}
+\icmlcorrespondingauthor{Onkar Dhillon}{osdhillon@wpi.edu}
 
 % You may provide any keywords that you
 % find helpful for describing your paper; these are used to populate
@@ -87,7 +90,7 @@
 % Remove it (just {}) if you do not need this facility.
 
 \printAffiliationsAndNotice{}  % leave blank if no need to mention equal contribution
-%\printAffiliationsAndNotice{\icmlEqualContribution} % otherwise use the standard text.
+% \printAffiliationsAndNotice{\icmlEqualContribution} % otherwise use the standard text.
 %\footnotetext{hi}
 
 \begin{abstract} 
@@ -197,7 +200,7 @@ balls for evaluation.
 
 \subsection{Baseline: PatchCore}
 We use PatchCore as a feature-based baseline, run through the anomalib library~\citep{akcay2022anomalib},
-so no training is involved. Each grayscale crop is repeated to three channels, resized to $256{\times}256$
+so no training is involved. Each grayscale crop is repeated to three channels, resized to $224{\times}224$
 and normalized with ImageNet statistics. The backbone is a WideResNet-50-2 pretrained on ImageNet, and patch
 features come from its second and third stages. The memory bank keeps a representative 1\% of the patch
 features of the normal training balls, chosen by greedy coreset subsampling. A ball's score comes from the
@@ -241,9 +244,8 @@ sigmoid. The bottleneck is far smaller than the 16,384 input pixels, so the mode
 through and has to learn what a normal ball looks like. The model has 13.9M parameters and is trained with
 masked MSE on ball pixels. We chose its configuration with a Bayesian hyperparameter sweep in Weights \&
 Biases~\citep{wandb}, minimizing validation reconstruction error. The search covered bottleneck size,
-width, normalization, activation, loss, learning rate, weight decay, batch size and augmentation. The best
-configuration uses no normalization, LeakyReLU activations, MSE loss, a learning rate of about
-$5.7\times10^{-4}$ and batch size 32. During training, balls are randomly flipped and their brightness is
+width, normalization, activation, loss, learning rate, weight decay, batch size and augmentation
+(Table~\ref{tab:sweep} gives the values and the best configuration). During training, balls are randomly flipped and their brightness is
 varied.
 
 \section{Experiment}
@@ -377,7 +379,7 @@ approaches. All of them separate normal from damaged balls almost perfectly, wit
 score; PatchCore reaches 0.985. At the validation threshold the small autoencoder catches 85\% of damaged
 balls at 5\% false alarms, against 80\% for ViTMAE and 86\% for PatchCore. With 241 test balls and one seed,
 gaps of about 0.005 AUROC are within noise, so the three approaches are effectively tied. The small
-autoencoder gets there with about 24 times fewer parameters than ViTMAE, no pretraining and no memory bank,
+autoencoder gets there with about 24x fewer parameters than ViTMAE, no pretraining, and no memory bank,
 while PatchCore needed an estimated 26\,GB of GPU memory at anomalib's default settings.
 
 \textbf{Pretraining transfers, but training on golf balls adds little.} The frozen ImageNet encoder never saw
@@ -385,9 +387,8 @@ a golf ball, yet the released decoder, without any training, already reaches 0.9
 (Table~\ref{tab:ablation}). Training a decoder raises this only to 0.987--0.989. Depth hardly matters: one
 block (4.1M parameters) lands within 0.002 of eight on the mean score. The attention pattern does not matter
 either: the prefix-causal and bidirectional decoders tie on both MSE scores. The prefix-causal mask hurts
-only the zero-shot decoder (0.944), whose weights were trained with full attention; finetuning removes the
-gap. Pretrained decoder weights matter mainly for SSIM. Randomly initialized decoders match the pretrained
-ones on MSE, but reach only 0.935--0.947 SSIM-peak AUROC, and only 0.84 after 40 epochs.
+only the zero-shot decoder (0.944), whose weights were trained with full attention; finetuning recovers performance. Pretrained decoder weights matter mainly for SSIM, and randomly initialized decoders match the pretrained
+ones on MSE, but reach only 0.935--0.947 SSIM-peak AUROC (0.84 after 40 epochs).
 
 \textbf{Longer training lowers the loss more than it improves detection.} Going from 40 to 100 epochs lowered
 the validation loss of every decoder, but moved the AUROCs of pretrained decoders by at most 0.012. Randomly
@@ -396,7 +397,7 @@ initialized decoders gained up to 0.1 SSIM-peak AUROC, and four decoders were st
 
 \textbf{A high AUROC does not guarantee a good operating point.} For the mean scores, normal test balls score
 lower than normal validation balls, so the validation threshold sits too high on test. The MSE-mean
-thresholds flag 3\% or fewer of normal test balls instead of 5\%, and the SSIM-mean score catches only
+thresholds flag $<=$3\% of normal test balls instead of 5\%, and the SSIM-mean score catches only
 24--34\% of damaged balls despite an AUROC near 0.94. The peak scores transfer much better, flagging
 2--7\% of normal balls.
 
