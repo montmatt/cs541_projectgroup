@@ -22,7 +22,7 @@ The final dataset contains **2,731 images**, retaining approximately **63.2%** o
 
 ## 2. Initial Preprocessing
 
-Before deduplication, the existing cropping pipeline (`scripts/crop_dataset.py`) prepares individual golf ball images.
+Before deduplication, the existing cropping pipeline (`scripts/data/crop_dataset.py`) prepares individual golf ball images.
 
 The preprocessing steps include:
 
@@ -41,7 +41,7 @@ The 32-pixel minimum-size filter is applied during cropping, not during subseque
 
 ### Stage 1: Exact Duplicate Removal (SHA-256)
 
-**Script:** `scripts/01_sha256.py`
+**Script:** `scripts/cleaning/01_sha256.py`
 
 SHA-256 generates a cryptographic hash for each image file. Images with identical file contents produce identical hashes.
 
@@ -50,13 +50,13 @@ When duplicates are found, one image is retained and the remaining identical fil
 **Heuristic:** Exact SHA-256 hash equality. No numerical similarity threshold is required.
 
 **Input:** `data/cropped/`  
-**Output:** `data/cleaned_sha/`
+**Output:** `data/work/cleaned_sha/` (scratch, gitignored; audit file kept in `data/reports/train/sha256_duplicates.json`)
 
 This step removes redundant files without comparing their visual appearance.
 
 ### Stage 2: Near-Duplicate Removal (pHash)
 
-**Script:** `scripts/02_phash.py`
+**Script:** `scripts/cleaning/02_phash.py`
 
 Perceptual hashing generates a compact representation of an image's visual structure. Unlike SHA-256, pHash can identify images that are visually similar even when their underlying file contents differ.
 
@@ -73,14 +73,14 @@ The initial pHash threshold was `2`, but it was reduced to `1` after observing s
 
 A threshold of `1` is more conservative and is intended to preserve more useful variation in golf ball texture, rotation, and illumination.
 
-**Input:** `data/cleaned_sha/`  
-**Output:** `data/cleaned_phash/`
+**Input:** `data/work/cleaned_sha/`  
+**Output:** `data/work/cleaned_phash/` (scratch, gitignored; group audit kept in `data/reports/train/near_duplicate_groups.json`)
 
 This threshold is a heuristic rather than a guarantee of visual identity. Distinct images can have similar perceptual hashes.
 
 ### Stage 3: Blur Filtering (Laplacian Variance)
 
-**Script:** `scripts/03_laplacian.py`
+**Script:** `scripts/cleaning/03_laplacian.py`
 
 Laplacian variance is used as a measure of image sharpness.
 
@@ -96,8 +96,8 @@ Sharpness is evaluated using the interior of the golf ball to reduce interferenc
 
 The threshold of `40` is a provisional quality-control heuristic, not an experimentally validated cutoff. Some naturally low-texture images may also receive low scores.
 
-**Input:** `data/cleaned_phash/`  
-**Output:** `data/cleaned_final/`
+**Input:** `data/work/cleaned_phash/`  
+**Output:** `data/work/cleaned_final/`, then copied into `data/cleaned_final/` (scores kept in `data/reports/train/laplacian_scores.csv`)
 
 The script also produces `laplacian_scores.csv` for recording image sharpness scores.
 
@@ -106,22 +106,24 @@ The script also produces `laplacian_scores.csv` for recording image sharpness sc
 Run the cleaning stages sequentially from the project root:
 
 ```bash
-uv run python scripts/01_sha256.py \
+uv run python scripts/cleaning/01_sha256.py \
   --input data/cropped \
-  --output data/cleaned_sha
+  --output data/work/cleaned_sha
 
-uv run python scripts/02_phash.py \
-  --input data/cleaned_sha \
-  --output data/cleaned_phash \
+uv run python scripts/cleaning/02_phash.py \
+  --input data/work/cleaned_sha \
+  --output data/work/cleaned_phash \
   --threshold 1
 
-uv run python scripts/03_laplacian.py \
-  --input data/cleaned_phash \
-  --output data/cleaned_final \
+uv run python scripts/cleaning/03_laplacian.py \
+  --input data/work/cleaned_phash \
+  --output data/work/cleaned_final \
   --threshold 40
 ```
 
-The shared `scripts/cleaning_common.py` module provides utilities for loading image records, processing directories, saving filtered datasets, and generating reports. It does not independently execute the three filtering stages.
+Intermediate stages are scratch (`data/work/` is gitignored, and a stage refuses to write into an existing folder, so delete `data/work/` before a rerun). To publish a run, copy `data/work/cleaned_final/*.ndjson` and its dataset folders into `data/cleaned_final/` (which also holds `web-test-set`), and the three audit files (`sha256_duplicates.json`, `near_duplicate_groups.json`, `laplacian_scores.csv`) into `data/reports/train/`.
+
+The shared `scripts/cleaning/cleaning_common.py` module provides utilities for loading image records, processing directories, saving filtered datasets, and generating reports. It does not independently execute the three filtering stages.
 
 The pipeline is automated and does not require manual review of near-duplicate image groups.
 
@@ -167,7 +169,7 @@ The threshold of `1` was selected as a conservative compromise: it removes extre
 
 ## 6. Dataset Loading and Verification
 
-**Script:** `scripts/golf_dataset.py`
+**Script:** `golf/dataset.py`
 
 The dataset loader is configured to read the final cleaned dataset from:
 
@@ -178,7 +180,7 @@ data/cleaned_final/
 To verify the dataset:
 
 ```bash
-uv run python scripts/golf_dataset.py
+uv run -m golf.dataset
 ```
 
 The verification run produced:
@@ -236,3 +238,29 @@ The cleaning pipeline reduced the original 4,320 cropped golf ball images to **2
 The final configuration prioritizes removing highly redundant and potentially low-quality examples while preserving more variation than the initial pHash threshold of `2`.
 
 The resulting dataset is compatible with the project's PyTorch dataset loader and has passed its basic loading and masking checks. Further experiments are needed to determine whether the cleaning pipeline improves the MAE's anomaly-detection performance.
+
+## 10. Web Test Set (`data/cleaned_final/web-test-set.ndjson`)
+
+The web-sourced test set (`data/raw/web-test-set.ndjson`: real defective balls and normal balls, mostly plain) goes through the same steps, kept separate from the training data so neither set can remove images from the other:
+
+```bash
+uv run scripts/data/crop_dataset.py web-test-set          # only verified records; keeps each record's "defect"
+uv run scripts/cleaning/01_sha256.py --input data/cropped --output data/work/web-test-set/cleaned_sha --only web-test-set
+uv run scripts/cleaning/02_phash.py --input data/work/web-test-set/cleaned_sha --output data/work/web-test-set/cleaned_phash --threshold 1
+uv run scripts/cleaning/03_laplacian.py --input data/work/web-test-set/cleaned_phash --output data/work/web-test-set/cleaned_final --threshold 40
+```
+
+Then copy `web-test-set.ndjson` and the `web-test-set/` folder from `data/work/web-test-set/cleaned_final/` into `data/cleaned_final/`, and the audit files into `data/reports/web-test-set/`.
+
+| Stage | Defective | Normal | Total |
+|---|---|---|---|
+| Cropped (verified balls) | 104 | 175 | 279 |
+| After SHA-256 | 104 | 175 | 279 |
+| After pHash (threshold 1) | 104 | 175 | 279 |
+| After Laplacian (threshold 40) | **104** | **171** | **275** |
+
+Final set: `data/cleaned_final/web-test-set.ndjson` (every record carries `"defect": true|false`, split `test`). The four blurry crops removed were all normal balls. Balls with excessive logos and prints were excluded because prints weren't explicitly included in the training data (`docs/WEB_TEST_RESULTS.md`).
+
+**Overlap with training data:** every final web crop was compared by pHash with all 2,731 training crops in `data/cleaned_final/`. The two closest pairs were at Hamming distance 2 and are different balls (plain white balls look alike after masking); the next closest are at 4 or more. No training images leak into the web test set.
+
+**Caveat:** a few normal crops are loose boxes that are mostly grass or background around a small ball.
