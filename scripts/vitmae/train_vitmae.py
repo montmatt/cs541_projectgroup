@@ -1,9 +1,11 @@
-"""Train Meta's MAE (golf/models_mae.py, unchanged apart from 1-channel support) on normal golf balls.
+"""Train Meta's MAE (golf/models_mae.py, unchanged except that it accepts 1-channel images) from scratch
+on normal golf balls.
 
-Loss is MSE on masked patches, counted only inside the ball (background pixels ignored).
-Saves the best-val model to checkpoints/ and a reconstruction grid per eval.
+The loss is MSE on the masked patches, counted only inside the ball; the black background is ignored.
+The model with the best validation loss is saved to checkpoints/, with a reconstruction grid every 10
+epochs.
 
-uv run scripts/vitmae/train_vitmae.py --overfit     # sanity check: one batch, loss should -> ~0
+uv run scripts/vitmae/train_vitmae.py --overfit     # sanity check on one batch: the loss should drop to ~0
 uv run scripts/vitmae/train_vitmae.py [--epochs 200] [--mask-ratio 0.75]
 """
 import argparse
@@ -26,10 +28,10 @@ def build_model():
 
 
 def ball_loss(model, x, ball, mask_ratio):
-    """Masked-patch MSE restricted to ball pixels. Returns (loss, pred, patch_mask)."""
-    _, pred, mask = model(x, mask_ratio)            # Meta's loss ignored; recomputed below
+    """MSE on the masked patches, over ball pixels only. Returns (loss, pred, patch_mask)."""
+    _, pred, mask = model(x, mask_ratio)            # ignore Meta's loss; we recompute it below
     err = (pred - model.patchify(x)) ** 2           # [N, L, p*p]
-    w = model.patchify(ball) * mask[..., None]      # inside ball AND in a masked patch
+    w = model.patchify(ball) * mask[..., None]      # only pixels that are inside the ball and in a masked patch
     return (err * w).sum() / w.sum().clamp(min=1), pred, mask
 
 
@@ -37,7 +39,7 @@ def ball_loss(model, x, ball, mask_ratio):
 def evaluate(model, ds, dev, mask_ratio):
     model.eval()
     total = n = 0
-    with fixed_rng(dev):  # same masks every eval so val loss is comparable across epochs
+    with fixed_rng(dev):  # same masks every time, so val loss can be compared across epochs
         for x, ball in torch.utils.data.DataLoader(ds, 64):
             x, ball = x.to(dev), ball.to(dev)
             total += ball_loss(model, x, ball, mask_ratio)[0].item() * len(x)
@@ -47,14 +49,15 @@ def evaluate(model, ds, dev, mask_ratio):
 
 @torch.no_grad()
 def save_grid(model, ds, dev, mask_ratio, path, k=8):
-    """Rows: original / visible patches / reconstruction (visible patches + predicted ones)."""
+    """Save a picture with three rows: the original balls, the patches the model could see, and the
+    reconstruction (the visible patches plus the predicted ones)."""
     model.eval()
     x, ball = (torch.stack(t).to(dev) for t in zip(*(ds[i] for i in range(k))))
     with fixed_rng(dev):
         _, pred, mask = model(x, mask_ratio)
     m = model.unpatchify(mask[..., None].expand_as(pred))  # 1 = masked
     visible = x * (1 - m)
-    recon = (visible + model.unpatchify(pred).clamp(0, 1) * m) * ball  # background is never trained
+    recon = (visible + model.unpatchify(pred).clamp(0, 1) * m) * ball  # the background is never trained
     rows = [torch.cat(list(r[:, 0]), dim=1) for r in (x, visible, recon)]
     Image.fromarray((torch.cat(rows).cpu().numpy() * 255).astype(np.uint8)).save(path)
 
@@ -84,7 +87,7 @@ def main():
         x, ball = x.to(dev), ball.to(dev)
         model.train()
         for step in range(1, 501):
-            torch.manual_seed(0)  # fixed mask too, so it's a pure memorization test
+            torch.manual_seed(0)  # fix the mask too, so this only tests whether it can memorize
             loss = ball_loss(model, x, ball, a.mask_ratio)[0]
             opt.zero_grad()
             loss.backward()
