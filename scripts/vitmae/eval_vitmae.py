@@ -18,8 +18,8 @@ import torch.nn.functional as F
 from PIL import Image, ImageDraw
 from torch.utils.data import DataLoader
 
-from evaluate import NAMES, auroc, evaluate, get_device, scores
-from golf_dataset import Defective, golf_balls
+from golf.metrics import NAMES, auroc, evaluate, get_device, scores
+from golf.dataset import Defective, golf_balls
 from models_mae import MaskedAutoencoderViT
 
 MEAN, STD = (0.485, 0.456, 0.406), (0.229, 0.224, 0.225)
@@ -273,7 +273,7 @@ if __name__ == "__main__":
                    help="keep: 1/4 visible per pass, as in training; hide: 1/4 hidden")
     p.add_argument("--sizes", action="store_true", help="also score defect sizes 1-5")
     a = p.parse_args()
-    import evaluate as ev
+    import golf.metrics as ev
     ev.Defective = Frozen  # evaluate() looks the name up in its own module
     dev = get_device()
     for path in a.checkpoints:

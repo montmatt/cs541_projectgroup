@@ -35,12 +35,12 @@ import wandb
 from PIL import Image
 from torch.utils.data import DataLoader
 
-import evaluate as ev
+import golf.metrics as ev
 import models_mae
-from common import ROOT
+from golf.common import ROOT
 from eval_vitmae import MEAN, STD, Frozen, Reconstructor, evaluate_sizes, make_grid, make_size_grids
-from golf_dataset import golf_balls, loader
-from sweep import ENTITY, PROJECT
+from golf.dataset import golf_balls, loader
+from golf.common import ENTITY, PROJECT
 from train_vitmae import fixed_rng
 
 CKPT_URL = "https://dl.fbaipublicfiles.com/mae/visualize/mae_visualize_vit_base.pth"

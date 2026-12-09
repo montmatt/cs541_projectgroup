@@ -14,8 +14,8 @@ import numpy as np
 import torch
 from PIL import Image
 
-from common import ROOT
-from golf_dataset import golf_balls, loader
+from golf.common import ROOT
+from golf.dataset import golf_balls, loader
 from models_mae import MaskedAutoencoderViT
 
 
