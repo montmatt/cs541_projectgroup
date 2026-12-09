@@ -1,39 +1,46 @@
 """PatchCore (Roth et al., "Towards Total Recall in Industrial Anomaly Detection", CVPR 2022) on golf balls,
-run through anomalib 2.8.0's Patchcore:
+using anomalib 2.8.0's implementation:
 https://anomalib.readthedocs.io/en/latest/markdown/guides/reference/models/image/patchcore.html
 
-The flow is anomalib's Lightning Patchcore, step by step, minus the Lightning trainer:
-  1. Patchcore(...) builds the model (wide_resnet50_2, layer2 + layer3, 10% coreset, 9 neighbours) and its
-     pre-processor (resize to 256x256 + ImageNet normalization, no centre crop)
-  2. training_step, for every batch of normal train balls: model(image) in train mode stores the patch embeddings
-  3. fit(): model.subsample_embedding -> k-center-greedy coreset = the memory bank
-  4. validation_step: model(image) in eval mode -> ball score (reweighted max patch distance) + anomaly map
-Nothing is trained (anomalib: no optimizer, one epoch).
+We follow anomalib's Lightning Patchcore step by step, just without the Lightning trainer:
+  1. Patchcore(...) builds the model (wide_resnet50_2, features from layer2 and layer3, 10% coreset,
+     9 neighbours) and its pre-processor (resize to 256x256 and ImageNet normalization, no centre crop).
+  2. Like training_step: every batch of normal training balls goes through the model in train mode,
+     which stores their patch features.
+  3. fit() calls model.subsample_embedding, which picks a k-center-greedy coreset of those features.
+     That coreset is the memory bank.
+  4. Like validation_step: in eval mode the model gives each ball a score (the reweighted distance of
+     its most unusual patch) and an anomaly map.
+Nothing is actually trained: anomalib uses no optimizer and a single epoch.
 
-Ours:
-  - the grey crops are repeated to the 3 channels the ImageNet backbone expects, before the pre-processor
-  - evaluation: the team's protocol (golf.sized_eval, as eval_vitmae.py) instead of anomalib's Evaluator:
-    threshold = 95th percentile of normal val scores, heavy damage (golf.dataset.Defective, scuff noise
-    seeded), defect sizes 1-5
-  - scores: "patchcore" = anomalib's ball score; "patchcore map mean" / "patchcore map peak" = its anomaly
-    map, resized to the 128x128 crop, then averaged over the ball / max of the 9x9-blurred map (as golf.metrics'
-    mse mean / mse peak)
-  - pictures: PatchCore reconstructs nothing, so where ViT-MAE shows reconstructions we show anomaly maps,
-    scaled against normal val balls: black = a typical normal ball (median "map mean"), white = the
-    "map peak" threshold (95th percentile of normal val peaks), so only unusual patches light up
-  - numpy is seeded too: anomalib's coreset projection draws from it, so otherwise every run differs
+What we do differently:
+  - The grayscale crops are copied into the 3 channels the ImageNet backbone expects, before
+    pre-processing.
+  - We evaluate with the team's protocol (golf.sized_eval, as in eval_vitmae.py) instead of anomalib's
+    Evaluator. The threshold is the 95th percentile of the normal validation scores, and we test on the
+    heavy damage (golf.dataset.Defective, with seeded scuff noise) and on defect sizes 1-5.
+  - There are three scores. "patchcore" is anomalib's own ball score. "patchcore map mean" and
+    "patchcore map peak" come from its anomaly map, resized to the 128x128 crop: the average over the
+    ball, and the maximum after a 9x9 blur. They match the mse mean and mse peak scores in golf.metrics.
+  - PatchCore doesn't reconstruct anything, so where the ViT-MAE runs show reconstructions we show
+    anomaly maps. They're scaled against the normal validation balls: black is a typical normal ball
+    (the median "map mean") and white is the "map peak" threshold (the 95th percentile of normal
+    peaks), so only unusual patches light up.
+  - numpy is seeded as well, because anomalib's coreset step draws random numbers from it. Without
+    that, every run would come out slightly different.
 
-GPU memory: step 2 keeps every train patch on the GPU (2088 balls x 1024 patches x 1536 numbers) and step 3
-stacks them into a second copy, so the peak is about 2x the store:
-  float32, 256 (anomalib default) ~26 GB    float16, 256 ~13 GB    float16, --image-size 224 ~10 GB
-On a 12 GB card use --precision float16 --image-size 224 (anomalib's own options).
+GPU memory: step 2 keeps every training patch on the GPU (2088 balls x 1024 patches x 1536 numbers),
+and step 3 stacks them into a second copy, so the peak is about twice that:
+  float32 at 256 (anomalib's default) ~26 GB    float16 at 256 ~13 GB    float16 at 224 ~10 GB
+On a 12 GB card, use --precision float16 --image-size 224 (both are anomalib options).
 
-Logs to the team wandb (group "patchcore"; --entity/--project to log elsewhere, --no-wandb to skip) under
-the same keys as train_vitmae_base.py, so the panels line up: scores, "reconstructions" and
-"reconstructions_size_*" (here: normal / anomaly map / defective / anomaly map), by_size/* against defect
-size, every test ball's scores (ball_scores) and pictures (ball_images/*: input / anomaly map) at every size.
-Saves the bank to checkpoints/patchcore-c<percent>[-fp16][-s<size>][-n<k>][-<tag>]/bank.pth, next to
-grid*.png, balls.csv and balls/*.png.
+Results go to the team wandb (group "patchcore"; --entity/--project to log somewhere else, --no-wandb
+to skip). The keys are the same as in train_vitmae_base.py, so the panels line up: the scores,
+"reconstructions" and "reconstructions_size_*" (here they show normal / anomaly map / defective /
+anomaly map), by_size/* against defect size, and every test ball's scores (ball_scores) and pictures
+(ball_images/*: input and anomaly map) at every size.
+The memory bank is saved to checkpoints/patchcore-c<percent>[-fp16][-s<size>][-n<k>][-<tag>]/bank.pth,
+next to grid*.png, balls.csv and balls/*.png.
 
 uv run scripts/patchcore/patchcore.py [--coreset 0.1] [--num-neighbors 9] [--precision float32] [--image-size 256]
 uv run scripts/patchcore/patchcore.py --precision float16 --image-size 224      # fits a 12 GB GPU
@@ -58,40 +65,42 @@ NAMES = ("patchcore", "patchcore map mean", "patchcore map peak")
 
 
 class PatchCoreBalls:
-    """anomalib's Patchcore driven on golf-ball crops: fit() on normal balls, then predict()."""
+    """anomalib's Patchcore, set up for golf-ball crops: call fit() on normal balls, then predict()."""
 
     def __init__(self, dev, coreset=0.1, num_neighbors=9, precision="float32", image_size=256):
         self.pc = Patchcore(coreset_sampling_ratio=coreset, num_neighbors=num_neighbors, precision=precision,
                             pre_processor=Patchcore.configure_pre_processor(image_size=(image_size, image_size)),
-                            post_processor=False, evaluator=False, visualizer=False)  # we evaluate ourselves
+                            post_processor=False, evaluator=False, visualizer=False)  # we do our own evaluation
         self.model = self.pc.model.to(dev)
         self.transform = self.pc.pre_processor.transform
 
     def image(self, x):
-        """[N,1,128,128] grey crops in [0,1] -> the pre-processed 3-channel batch anomalib's model takes."""
+        """Turn [N,1,128,128] grayscale crops in [0,1] into the pre-processed 3-channel batch anomalib's
+        model takes."""
         return self.transform(x.expand(-1, 3, -1, -1))
 
     @torch.no_grad()
     def fit(self, ds, dev, batch=32):
         self.model.train()
-        for x, _ in DataLoader(ds, batch):  # training_step
+        for x, _ in DataLoader(ds, batch):  # what anomalib's training_step does
             self.model(self.image(x.to(dev)))
         n = sum(len(e) for e in self.model.embedding_store)
         print(f"stored {n:,} patch embeddings, selecting the coreset", flush=True)
-        self.pc.fit()  # model.subsample_embedding(coreset_sampling_ratio)
+        self.pc.fit()  # runs model.subsample_embedding to build the memory bank
         self.model.eval()
 
     @torch.no_grad()
     def predict(self, x, m):
-        """Ball scores [N] and anomaly maps resized to the crop and masked to the ball [N,1,128,128]."""
-        out = self.model(self.image(x))  # validation_step
+        """Ball scores [N], and anomaly maps resized to the crop and masked to the ball [N,1,128,128]."""
+        out = self.model(self.image(x))  # what anomalib's validation_step does
         a = F.interpolate(out.anomaly_map.float(), x.shape[-2:], mode="bilinear", antialias=True)
         return out.pred_score.float(), a * m
 
 
 @torch.no_grad()
 def scores(pc, ds, dev, maps=False):
-    """Per-ball scores, in NAMES order; with maps=True also the anomaly maps [N,1,128,128] (float16, CPU)."""
+    """Every ball's scores, in NAMES order. With maps=True, also returns the anomaly maps
+    ([N,1,128,128], float16, on the CPU)."""
     out, keep = [[] for _ in NAMES], []
     for x, m in DataLoader(ds, 32):
         x, m = x.to(dev), m.to(dev)
@@ -106,7 +115,8 @@ def scores(pc, ds, dev, maps=False):
 
 
 class Shade:
-    """Anomaly map -> [0,1] picture: black = a typical normal ball, white = the normal-peak threshold."""
+    """Turns an anomaly map into a [0,1] picture: black is a typical normal ball, white is the
+    threshold for normal peaks."""
 
     def __init__(self, sv):
         self.lo, self.hi = sv[1].median().item(), sv[2].quantile(0.95).item()
@@ -116,7 +126,8 @@ class Shade:
 
 
 def results(sv, s0, s1):
-    """auroc / threshold / caught / flagged for each score, plus the averages."""
+    """For each score: the AUROC, the threshold, the share of damaged balls caught and of normal balls
+    flagged, and the average score of each."""
     out = {}
     for i, name in enumerate(NAMES):
         thr = sv[i].quantile(0.95).item()
@@ -129,7 +140,8 @@ def results(sv, s0, s1):
 
 @torch.no_grad()
 def make_grid(pc, dev, shade, size=None, n=8):
-    """Rows: normal / anomaly map / defective / anomaly map, the balls of golf.sized_eval.make_grid."""
+    """Picture with four rows: normal balls, their anomaly maps, the same balls damaged, and their
+    anomaly maps. It shows the same balls as golf.sized_eval.make_grid."""
     test = golf_balls("test")
     rows = []
     for ds in (test, SizedDefective(test, size) if size else Frozen(test)):
@@ -139,8 +151,9 @@ def make_grid(pc, dev, shade, size=None, n=8):
 
 
 def score_balls(pc, ds, dev, size, balls, folder, shade):
-    """scores(), appending one dict per ball to `balls` and, with a folder, saving each ball's
-    input | anomaly map strip there (as golf.sized_eval.score_balls). size 0 = normal ball."""
+    """Same as scores(), but also appends one dict per ball to `balls`. With a folder, it also saves
+    each ball's input and anomaly map side by side there (like golf.sized_eval.score_balls). Size 0
+    means a normal ball."""
     s, maps = scores(pc, ds, dev, maps=True) if folder else (scores(pc, ds, dev), None)
     for i in range(len(ds)):
         row = {"ball": i, "size": size, **{name: s[k][i].item() for k, name in enumerate(NAMES)}}
@@ -178,7 +191,7 @@ def main():
                      mode="disabled" if a.no_wandb else None)
 
     torch.manual_seed(0)
-    np.random.seed(0)  # anomalib's coreset projection also draws from numpy
+    np.random.seed(0)  # anomalib's coreset step also draws random numbers from numpy
     dev = get_device()
     out = ROOT / "checkpoints" / a.out
     out.mkdir(parents=True, exist_ok=True)
@@ -210,7 +223,7 @@ def main():
     grid.save(out / "grid.png")
     for size, g in size_grids.items():
         g.save(out / f"grid_size{size}.png")
-    # same keys as train_vitmae_base.py, so the panels sit side by side; the captions say what they show
+    # same keys as train_vitmae_base.py, so the panels sit side by side; the captions say what each shows
     run.log({**heavy, "reconstructions": wandb.Image(grid, caption="normal / anomaly map / defective / anomaly map"),
              **{f"reconstructions_size_{size}": wandb.Image(
                  g, caption=f"size {size}: normal / anomaly map / defective / anomaly map")
@@ -231,7 +244,7 @@ def main():
         w.writerows(balls)
     columns = [k for k in balls[0] if k != "image"]
     run.log({"ball_scores": wandb.Table(columns=columns, data=[[b[k] for k in columns] for b in balls])})
-    if folder:  # one panel per size; wandb allows ~100 images per step, so page through steps
+    if folder:  # one panel per size; wandb shows ~100 images per step, so spread them out
         per_size = {}
         for b in balls:
             per_size.setdefault(b["size"], []).append(b)
