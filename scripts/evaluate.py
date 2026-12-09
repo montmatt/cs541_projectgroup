@@ -3,7 +3,7 @@ rates for normal test balls vs the same balls with synthetic defects; optionally
 reconstruction grid.
 
 uv run scripts/evaluate.py checkpoints/ae_z128.pt [--z 128] [--base 32] [--norm batch] [--act relu]
-uv run scripts/evaluate.py checkpoints/best.pt --config configs/best.json   # model flags from a config
+uv run scripts/evaluate.py checkpoints/best.pt --config scripts/autoencoder/best_config.json   # model flags from a config
 The model flags must match how the checkpoint was trained (sweep runs: see the run's config).
 uv run scripts/evaluate.py checkpoints/mae_vit_d8_pretrained.pt --mae [--eval-mask keep|hide]
 uv run scripts/evaluate.py --mae                                  # original pretrained decoder, zero-shot
@@ -28,7 +28,7 @@ def main():
     p.add_argument("--base", type=int, default=32)
     p.add_argument("--norm", default="batch", choices=["batch", "none"])
     p.add_argument("--act", default="relu", choices=["relu", "leaky"])
-    p.add_argument("--config", help="JSON with z/base/norm/act (e.g. configs/best.json); overrides those flags")
+    p.add_argument("--config", help="JSON with z/base/norm/act (e.g. scripts/autoencoder/best_config.json); overrides those flags")
     p.add_argument("--web", action="store_true", help="test on the real web test set instead of synthetic defects")
     p.add_argument("--preview", metavar="PNG", help="also save a grid: normal / recon / defective / recon")
     p.add_argument("--n", type=int, default=8, help="balls in the --preview grid")

@@ -24,7 +24,7 @@ CK = ROOT / "checkpoints"
 
 
 def small_ae(trained=True):
-    c = json.load(open(ROOT / "configs" / "best.json"))
+    c = json.load(open(ROOT / "scripts" / "autoencoder" / "best_config.json"))
     torch.manual_seed(0)  # untrained: a fixed random init
     model = AE(c["z"], c["base"], c["norm"], c["act"])
     if trained:
@@ -52,7 +52,7 @@ STATS = ("darkness", "std", "laplacian energy")
 
 # chosen before looking at web results: one model per approach (paper Table 2) + controls
 MODELS = {
-    "small-ae": small_ae,                                       # sweep best (configs/best.json)
+    "small-ae": small_ae,                                       # sweep best (scripts/autoencoder/best_config.json)
     "untrained-ae": lambda: small_ae(trained=False),            # floor: same architecture, random weights
     "vitmae-zero-shot": mae,                                    # released decoder, no golf training
     "vitmae-causal-d8": lambda: mae("mae_causal_d8_pretrained_ep100.pt"),  # paper's "ViTMAE best"
