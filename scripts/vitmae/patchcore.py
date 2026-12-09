@@ -48,11 +48,11 @@ import wandb
 from anomalib.models.image.patchcore.lightning_model import Patchcore
 from torch.utils.data import DataLoader
 
-from common import ROOT
+from golf.common import ROOT
 from eval_vitmae import SIZES, Frozen, SizedDefective, grid_balls, to_image
-from evaluate import auroc, get_device
-from golf_dataset import golf_balls
-from sweep import ENTITY, PROJECT
+from golf.metrics import auroc, get_device
+from golf.dataset import golf_balls
+from golf.common import ENTITY, PROJECT
 
 NAMES = ("patchcore", "patchcore map mean", "patchcore map peak")
 
