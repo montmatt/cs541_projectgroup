@@ -1,0 +1,572 @@
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+%%%%%%%% ICML 2017 EXAMPLE LATEX SUBMISSION FILE %%%%%%%%%%%%%%%%%
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+
+% Use the following line _only_ if you're still using LaTeX 2.09.
+%\documentstyle[cs541,epsf,natbib]{article}
+% If you rely on Latex2e packages, like most moden people use this:
+\documentclass{article}
+
+% use Times
+\usepackage{newtxtext,newtxmath}
+% For figures
+\usepackage{graphicx} % more modern
+%\usepackage{epsfig} % less modern
+\usepackage{subfigure} 
+
+% For citations
+\usepackage{natbib}
+
+% For algorithms
+\usepackage{algorithm}
+\usepackage{algorithmic}
+
+% As of 2011, we use the hyperref package to produce hyperlinks in the
+% resulting PDF.  If this breaks your system, please commend out the
+% following usepackage line and replace \usepackage{cs541} with
+% \usepackage[nohyperref]{cs541} above.
+\usepackage{hyperref}
+\usepackage{xurl} % lets long URLs in the references break
+
+% Packages hyperref and algorithmic misbehave sometimes.  We can fix
+% this with the following command.
+% \newcommand{\theHalgorithm}{\arabic{algorithm}}
+
+\usepackage[accepted]{cs541}
+
+
+% The \icmltitle you define below is probably too long as a header.
+% Therefore, a short form for the running title is supplied here:
+\icmltitlerunning{Unsupervised Golf Ball Defect Detection}
+
+% Fewer hyphenated words and no lone lines at column breaks
+\hyphenpenalty=5000
+\exhyphenpenalty=5000
+\widowpenalty=10000
+\clubpenalty=10000
+\emergencystretch=1.5em
+
+\begin{document}
+
+\twocolumn[
+\icmltitle{Unsupervised Golf Ball Defect Detection}
+
+% It is OKAY to include author information, even for blind
+% submissions: the style file will automatically remove it for you
+% unless you've provided the [accepted] option to the icml2017
+% package.
+
+% list of affiliations. the first argument should be a (short)
+% identifier you will use later to specify author affiliations
+% Academic affiliations should list Department, University, City, Region, Country
+% Industry affiliations should list Company, City, Region, Country
+
+% you can specify symbols, otherwise they are numbered in order
+% ideally, you should not use this facility. affiliations will be numbered
+% in order of appearance and this is the preferred way.
+\icmlsetsymbol{equal}{*}
+
+\begin{icmlauthorlist}
+\icmlauthor{Neel Awsare}{wpi}
+\icmlauthor{Daniel Gwon}{wpi}
+\icmlauthor{Matthew Montero}{wpi}
+\icmlauthor{Onkar Dhillon}{wpi}
+\end{icmlauthorlist}
+
+\icmlaffiliation{wpi}{Worcester Polytechnic Institute}
+
+\icmlcorrespondingauthor{Neel Awsare}{\mbox{nawsare@wpi.edu}}
+\icmlcorrespondingauthor{Daniel Gwon}{\mbox{dgwon@wpi.edu}}
+\icmlcorrespondingauthor{Matthew Montero}{\mbox{mfmontero@wpi.edu}}
+\icmlcorrespondingauthor{Onkar Dhillon}{\mbox{osdhillon@wpi.edu}}
+
+% You may provide any keywords that you
+% find helpful for describing your paper; these are used to populate
+% the "keywords" metadata in the PDF but will not be shown in the document
+\icmlkeywords{anomaly detection, autoencoder, masked autoencoder, PatchCore, golf ball}
+
+\vskip 0.3in
+]
+
+% this must go after the closing bracket ] following \twocolumn[ ...
+
+% This command actually creates the footnote in the first column
+% listing the affiliations and the copyright notice.
+% The command takes one argument, which is text to display at the start of the footnote.
+% The \icmlEqualContribution command is standard text for equal contribution.
+% Remove it (just {}) if you do not need this facility.
+
+\printAffiliationsAndNotice{}  % leave blank if no need to mention equal contribution
+%\printAffiliationsAndNotice{\icmlEqualContribution} % otherwise use the standard text.
+%\footnotetext{hi}
+
+\begin{abstract} 
+We treat damage detection of golf balls as unsupervised anomaly detection:
+models learn from normal balls only and flag balls that depart from them. From three public detection
+datasets, we built a cleaned set of 2,731 grayscale ball crops, and from web photos a test set of 275
+real balls, 104 of them damaged. We evaluated three approaches: (1) PatchCore~\citep{roth2022patchcore} with an ImageNet-pretrained backbone, (2) a frozen, pretrained ViTMAE-Large~\citep{he2022mae} encoder with finetuned decoders that vary attention, depth, and initialization, and (3) a 14M-parameter convolutional autoencoder tuned via
+Bayesian hyperparameter sweep. On heavy synthetic damage all three reach 0.98--0.99 AUROC, but on real
+damage they fall to 0.82--0.92. PatchCore's mean anomaly map is best (0.923 AUROC, 69\% of damaged balls
+caught at 6\% false alarms). The small autoencoder (0.820) is statistically tied with the trained ViTMAE
+decoders (0.850) with about 24 times fewer parameters.
+\end{abstract}
+
+\section{Introduction}
+A golf ball's surface is engineered: its dimple pattern sets the lift and drag the ball experiences in
+flight. Damage to that surface changes how the ball flies. Testing has shown that even a light scuff
+can push a shot several yards off its intended line~\citep{mygolfspy_scuff}. A damaged ball is hard to spot by
+eye, though, especially when it is mixed in with many good ones. A system that flags damaged balls
+automatically, from a photograph, would be useful to players, driving ranges and ball recyclers alike.
+
+We frame this as \emph{unsupervised} defect detection: every model is trained on normal golf balls only and never sees a damaged one. We use public golf ball image
+datasets that were collected for object detection and every image shows a
+normal ball. The question we ask is:
+\emph{can we detect damaged golf balls without any examples of damage?} We find that we can, though less
+well than synthetic tests suggest: the best score catches 69\% of real damaged balls at 6\% false alarms.
+
+\subsection{Research contributions}
+\begin{itemize}
+\item Training sets for anomaly detection are typically designed for manufacturing, where images are captured from a single view in a controlled setting. Our approach differs in that we train on images from various settings, ranging
+from indoor close-ups to distant shots on a course. Our images often contain several balls with blurred and noisy frames.
+\item The pretrained models we compare use 25M parameters plus a 125\,MB memory bank (\mbox{PatchCore}) and 330M (\mbox{ViTMAE-L}). We train a 14M-parameter autoencoder from scratch that matches the trained ViTMAE.
+\item We are the first, that we are aware of, to train anomaly detection models specifically for the task of detecting damaged golf balls.
+\item We collect and hand-verify a test set of real damaged and normal golf balls from the web, and show
+  that synthetic damage greatly overstates how well every method detects real damage.
+\end{itemize}
+
+\section{Related Work}
+\label{sec:related}
+\textbf{Reconstruction-based methods} train a model to reproduce normal images only, so a defective input
+gets a high reconstruction error, which serves as the anomaly score. Pixel-wise error penalizes small
+misalignments and can miss texture changes, so \citet{bergmann2019ssim} score the structural similarity
+(SSIM)~\citep{wang2004ssim} between input and reconstruction instead. Such a model stores nothing beyond its
+weights; its main risk is generalizing too well and reproducing defects too. ViTMAE~\citep{he2022mae} is an
+autoencoder built on a Vision Transformer~\citep{dosovitskiy2021vit}: like BERT's masked language
+modeling~\citep{devlin2019bert}, it hides 75\% of the input patches, encodes the visible ones, and a light
+transformer decoder reconstructs the hidden ones.
+
+\textbf{Feature-based methods} compare a test image's features, from a network pretrained on a large dataset,
+with those of normal images, and need no training on the target data. PatchCore~\citep{roth2022patchcore}
+stores mid-level patch features of an ImageNet-pretrained WideResNet-50-2~\citep{zagoruyko2016wrn} for the
+normal images in a memory bank, reduced by greedy coreset subsampling, and scores a test image by the distance
+from its most anomalous patch to the nearest bank patch. It is among the strongest methods on industrial
+benchmarks, at the cost of memory that grows with the training set.
+
+\section{Methods}
+\label{sec:proposed_method}
+Every bounding box in the source datasets yields one crop: the box is expanded to a square, converted to
+grayscale and resized to $128{\times}128$, and pixels outside the ball's circle are set to black. Losses and
+scores use ball pixels only, and every model is trained on normal balls only. Each model produces a
+per-pixel anomaly map, which we reduce to a ball score in two ways: the \emph{mean} over the ball, and the
+\emph{peak}, the maximum after a $9{\times}9$ box blur, which targets small, localized damage. For the
+reconstruction models the map is the squared error (MSE) or one minus the local SSIM.
+
+\subsection{Data}
+We combine three public golf ball detection datasets, one from
+Roboflow\footnote{\url{https://universe.roboflow.com/young-jin-park-6vhep/golf-ball-5sqna}} and two from
+Ultralytics\footnote{\url{https://platform.ultralytics.com/xu-wen/datasets/golf-ball-detection}}\textsuperscript{,}\footnote{\url{https://platform.ultralytics.com/shark-heron/datasets/golf-ball}}
+(3,237 images, all normal balls). Cropping every box of at least 32 pixels gives 4,320 crops. SHA-256 hashes
+drop exact duplicates, perceptual hashes (Hamming distance $\le 1$) keep the sharpest of each near-duplicate
+group, and crops with Laplacian variance below 40 are dropped as blurry, leaving 2,731 crops: 2,088
+training, 402 validation and 241 test, in each dataset's original split.
+
+\textbf{Real-damage test set.} We collected web photos of damaged balls (broken, cracked, split, scuffed,
+dirty, muddy or worn) and of normal ones, and checked every image by hand. Balls covered in logos or prints
+were excluded, because the training balls carry at most ordinary brand text. The same cropping and cleaning
+leave 275 crops from 235 images, 104 damaged and 171 normal, none a near-duplicate of a training crop. The
+photos come mostly from stock-photo previews, golf sites, Reddit, YouTube thumbnails and marketplace
+listings; they remain their owners' property, we keep each source URL, and we use them only for evaluation.
+Figure~\ref{fig:examples} shows examples.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{figures/examples.pdf}
+\caption{Test examples. The synthetic row shows the same test balls as the row above it, with damage
+painted on. All crops are $128{\times}128$ grayscale with the background masked.}
+\label{fig:examples}
+\end{figure}
+
+\subsection{Baseline: PatchCore}
+We build PatchCore from anomalib~\citep{akcay2022anomalib}: crops are repeated to three channels, resized to
+$256{\times}256$ and ImageNet-normalized, features come from the second and third stages of an
+ImageNet-pretrained \mbox{WideResNet-50-2}, and the bank keeps 1\% of the training patches. anomalib would store all
+training patch features first (about 13\,GB), so we run the same greedy selection on its random projection
+in fp16 and recompute only the selected patches, which fits in 8\,GB. We report anomalib's ball score (the
+most anomalous patch) and the mean and peak of its anomaly map.
+
+\subsection{Pretrained ViTMAE with finetuned decoders}
+We freeze the encoder of Meta's MAE ViT-L/16 (303M parameters) and train only a decoder. Crops are upsampled
+to $224{\times}224$, repeated to three channels and \mbox{ImageNet-normalized}; as in pretraining, the encoder sees
+a random 25\% of the patches and the decoder predicts the rest, with masked MSE on ball pixels and
+AdamW~\citep{loshchilov2019adamw}. We compare three decoders: MAE's own \textbf{bidirectional} 8-block
+decoder (and 1, 2 and 4-block versions), a \textbf{prefix-causal} variant in which masked tokens attend only
+to the visible tokens and the masked tokens before them~\citep{raffel2020t5,elnouby2024aim}, and a
+\textbf{convolutional} decoder that upsamples the token grid with transposed convolutions. At test time a
+single pass would leave the visible patches unpredicted, and an unmasked pass would copy defects through, so
+we run four passes with complementary masks, each keeping a different quarter visible, and average the three
+predictions of every patch.
+
+\subsection{Small convolutional autoencoder}
+Our third approach asks whether a small network trained from scratch can match the pretrained ones. Four
+stride-2 convolutions (64 to 512 channels) take the crop to $8{\times}8{\times}512$, a linear layer
+compresses it to $z=128$ features, and a mirrored decoder ends in a sigmoid. The bottleneck, far smaller
+than the 16,384 pixels, makes copying a defect through hard. The model has 14M parameters and is trained
+with masked MSE, with random flips and brightness changes. A Bayesian sweep in Weights \&
+Biases~\citep{wandb} (29 trials of up to 40 epochs, Hyperband early stopping) chose its configuration by
+validation reconstruction error (Appendix~\ref{app:sweep}).
+
+\begin{table}[t]
+\caption{Main comparison. Web: 104 damaged vs 171 normal balls; AUROC with 95\% bootstrap interval; caught /
+flagged at the web-calibrated threshold. Synth.: synthetic-damage AUROC. Parameters (trained / total):
+PatchCore 0 / 25M + 125\,MB bank, ViTMAE 26M / 330M, small AE 14M / 14M. All scores: Appendix~\ref{app:full}.}
+\label{tab:main}
+\vskip 0.1in
+\begin{center}
+\begin{small}
+\setlength{\tabcolsep}{2.5pt}
+\begin{tabular}{llccc}
+\hline
+Model & Score & Web AUROC & Caught / fl. & Synth. \\
+\hline
+PatchCore & ball & 0.845 [.80, .89] & 13\% / 6\% & 0.986 \\
+ & map mean & \textbf{0.923} [.89, .95] & \textbf{69\%} / 6\% & 0.967 \\
+ViTMAE & MSE mean & 0.826 [.77, .88] & 36\% / 6\% & 0.978 \\
+\ zero-shot & SSIM mean & 0.864 [.82, .91] & 61\% / 6\% & 0.924 \\
+ViTMAE & MSE mean & 0.850 [.80, .89] & 41\% / 6\% & 0.989 \\
+\ trained$^{*}$ & SSIM mean & 0.858 [.81, .90] & 59\% / 6\% & 0.953 \\
+Small AE & MSE mean & 0.820 [.77, .87] & 36\% / 6\% & 0.983 \\
+ & MSE peak & 0.758 [.70, .81] & 8\% / 6\% & 0.978 \\
+\hline
+Untrained & MSE mean & 0.308 [.25, .37] & 0\% / 6\% & 0.643 \\
+\ AE & SSIM mean & 0.792 [.74, .85] & 44\% / 6\% & 0.861 \\
+Image stat. & Laplacian & 0.775 [.72, .83] & 25\% / 6\% & 0.990 \\
+\hline
+\multicolumn{5}{l}{\footnotesize $^{*}$Prefix-causal decoder, 8 blocks, pretrained init, 100 epochs.}
+\end{tabular}
+\end{small}
+\end{center}
+\vskip -0.1in
+\end{table}
+
+\section{Experiment}
+\label{sec:experiment}
+\textbf{Data use.} Models train on the training crops and stop early on the validation crops; the main test
+set is the web set. As a sanity check we also paint deterministic synthetic damage
+(scratches, cracks, gouges, noisy scuffs and black broken-off chunks) onto a copy of each of the 241 normal
+test balls.
+
+\textbf{Metrics.} We report AUROC, the probability that a damaged ball scores higher than a normal one, with a
+95\% bootstrap interval over web balls. For one operating point we set a threshold aiming for 5\% false
+alarms and report the share of damaged balls \emph{caught} and of normal balls \emph{flagged}. A threshold
+at the 95th percentile of the validation normals sits too high on the sharp web photos (no model caught more
+than 28\% with it), so we set it on a random half of the web normals, measure false alarms on the other half,
+and average over 200 splits; no damaged ball is used. Because an untrained autoencoder matches the trained one on
+SSIM (Table~\ref{tab:main}), we compare models mainly on MSE, with it and plain image statistics as controls.
+
+\textbf{Runs.} ViTMAE runs zero-shot and with eight trained decoders (AdamW, lr $1.5\times10^{-4}$,
+batch 32, one seed, 40/100 epochs, early stopping); PatchCore uses $k=9$.
+
+\section{Results}
+\label{sec:results}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=0.85\columnwidth]{figures/auroc_scatter.pdf}
+\caption{Synthetic- vs.\ real-damage AUROC for every model and score (Appendix~\ref{app:full}). Most scores
+sit near 0.98 on synthetic damage but spread widely on real damage; all fall below the diagonal.}
+\label{fig:scatter}
+\end{figure}
+
+\subsection{Real versus synthetic damage}
+\textbf{Synthetic damage hides large differences.} On synthetic damage every trained model reaches
+0.98--0.99 AUROC, as does the ball's Laplacian energy (0.990), since painted damage adds sharp edges. On real damage the MSE means fall to 0.82--0.85 and the ranking changes (Figure~\ref{fig:scatter}).
+
+\textbf{PatchCore's map mean is best.} It reaches 0.923 AUROC and catches 69\% of damaged balls at 6\% false
+alarms, against at most 41\% for a reconstruction MSE mean. In a paired bootstrap it beats the ViTMAE SSIM
+means by 0.056 (95\% interval $+0.011$ to $+0.104$) and the small autoencoder by 0.103; other differences
+are within noise.
+
+\textbf{The small autoencoder ties the trained ViTMAE} (0.820 vs.\ 0.850, overlapping intervals) with 24
+times fewer parameters, no pretraining and no memory bank.
+
+\textbf{Mean scores, not peaks.} Mean scores catch 36--69\% of real damage; MSE peaks catch only 8--12\%,
+because some normal balls with brand text have high peaks.
+
+\textbf{Only MSE depends on training.} The untrained autoencoder matches the trained one on SSIM mean (0.792
+vs.\ 0.796), but its MSE mean is below chance (0.308), likely because its nearly constant output errs less on
+darker balls, and damaged balls are darker on average.
+
+\subsection{ViTMAE decoder study}
+The eight trained decoders span only 0.825--0.851 web MSE-mean AUROC, against 0.826 for the untrained
+released decoder; depth, attention and training length barely matter (Appendix~\ref{app:vitmae}).
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{figures/losses.pdf}
+\caption{Training curves. Left: the small autoencoder's best sweep run (masked MSE on ball pixels). Right:
+validation loss of five trained ViTMAE decoders over the 100-epoch budget (masked MSE in
+ImageNet-normalized units); runs end when early stopping triggers.}
+\label{fig:losses}
+\end{figure}
+
+\subsection{Training and cost}
+\textbf{Convergence.} The small autoencoder's losses flatten by epoch 40 (Figure~\ref{fig:losses}); its
+validation loss sits below the training loss because only training balls are flipped and brightness-shifted.
+The pretrained 8-block ViTMAE decoders flatten within 20 epochs; randomly
+initialized and shallow ones were still improving at epoch 100.
+
+\textbf{Speed and size.} On an Apple M2 laptop (batch 16), the small autoencoder scores a ball in 2.4\,ms
+with 53\,MB of weights, against 65\,ms for PatchCore (95\,MB backbone plus a 125\,MB bank of 21,381
+patches) and 79\,ms for ViTMAE, whose four masked passes run a 1.26\,GB model. Training took 13 minutes for the small autoencoder on the M2 and 1.5--5.5 minutes
+per ViTMAE decoder on an A100. PatchCore's 0.07--0.10 AUROC lead thus costs 27 times the small autoencoder's inference time and four times its storage.
+
+\section{Discussion}
+\label{sec:discussion}
+\textbf{Synthetic damage only checks that a model runs.} Every approach, even a single image statistic, is
+near the ceiling on it, so only real damage can choose between methods.
+
+\textbf{Failure cases.} The normal balls scored highest carry brand names or stripes, which the training
+balls rarely show. Missed defects include faint scuffs but also some visible cracks. Reconstruction models
+also reproduce damage: in Figure~\ref{fig:recon} the trained ViTMAE redraws the gouge and part of the
+cracks, while brand text leaves error as bright as damage.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{figures/recon.pdf}
+\caption{Trained ViTMAE (prefix-causal, 8 blocks) on web balls: input, output (reconstruction) and squared error
+(shared scale, square-rooted). Four damaged balls, then two normal ones.}
+\label{fig:recon}
+\end{figure}
+
+\textbf{Limits.} With 104 damaged balls, AUROC gaps under 0.05 are noise. Web photos are studio and product
+shots unlike the training crops, so the validation threshold did not transfer. Each configuration ran once,
+and best scores were picked after seeing web results, so they are slightly optimistic.
+
+\section{Conclusions and Future Work}
+\label{sec:conclusions}
+Damaged golf balls can be detected without examples of damage, but synthetic damage greatly overstates how
+well. All three approaches reach 0.98--0.99 AUROC on heavy synthetic damage but 0.82--0.92 on real web
+photos, where PatchCore's mean anomaly map is best (0.923 AUROC, 69\% caught at 6\% false alarms) without any
+training. The 14M-parameter autoencoder ties the trained ViTMAE decoders, whose depth and attention pattern
+made little difference. Next steps are a larger real test set with a real validation split, color input for mud and
+grass stains, training balls with prints and logos, and a ball detector to process whole images.
+
+\clearpage
+\bibliography{paper}
+\bibliographystyle{cs541}
+
+\onecolumn
+\appendix
+\section{All scores}
+\label{app:full}
+
+\begin{table}[h]
+\caption{All scores. Web: 104 real damaged vs 171 normal web balls, AUROC with a 95\% bootstrap
+interval, caught / flagged at the web-calibrated threshold. Synthetic: 241 normal test balls vs their
+synthetically damaged copies, caught / flagged at the validation threshold. For PatchCore, ``ball'' is
+anomalib's score (its most anomalous patch) and mean / peak are taken over its anomaly map. Parameters are
+trained / total.}
+\label{tab:full}
+\vskip 0.1in
+\begin{center}
+\begin{small}
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{lllcccc}
+\hline
+ & & & \multicolumn{2}{c}{Web (real damage)} & \multicolumn{2}{c}{Synthetic damage} \\
+Model & Params & Score & AUROC [95\% CI] & Caught / flagged & AUROC & Caught / flagged \\
+\hline
+PatchCore & 0 / 25M & ball & 0.845 [0.80, 0.89] & 13\% / 6\% & 0.986 & 86\% / 2\% \\
+ & & map mean & \textbf{0.923} [0.89, 0.95] & \textbf{69\%} / 6\% & 0.967 & 58\% / 2\% \\
+ & & map peak & 0.863 [0.82, 0.91] & 18\% / 6\% & 0.987 & 82\% / 2\% \\
+\hline
+ViTMAE zero-shot & 0 / 330M & MSE mean & 0.826 [0.77, 0.88] & 36\% / 6\% & 0.978 & 72\% / 0\% \\
+ & & MSE peak & 0.743 [0.69, 0.80] & 10\% / 6\% & 0.950 & 65\% / 5\% \\
+ & & SSIM mean & 0.864 [0.82, 0.91] & 61\% / 6\% & 0.924 & 10\% / 0\% \\
+ViTMAE trained$^{*}$ & 26M / 330M & MSE mean & 0.850 [0.80, 0.89] & 41\% / 6\% & \textbf{0.989} & 85\% / 0\% \\
+ & & MSE peak & 0.768 [0.71, 0.82] & 11\% / 6\% & 0.977 & 80\% / 4\% \\
+ & & SSIM mean & 0.858 [0.81, 0.90] & 59\% / 6\% & 0.953 & 29\% / 0\% \\
+Small AE & 14M / 14M & MSE mean & 0.820 [0.77, 0.87] & 36\% / 6\% & 0.983 & 84\% / 2\% \\
+ & & MSE peak & 0.758 [0.70, 0.81] & 8\% / 6\% & 0.978 & 86\% / 5\% \\
+ & & SSIM mean & 0.796 [0.74, 0.85] & 39\% / 6\% & 0.914 & 24\% / 0\% \\
+\hline
+Untrained AE & 0 / 14M & MSE mean & 0.308 [0.25, 0.37] & 0\% / 6\% & 0.643 & 8\% / 9\% \\
+ & & SSIM mean & 0.792 [0.74, 0.85] & 44\% / 6\% & 0.861 & 26\% / 2\% \\
+Image statistics & 0 / 0 & Laplacian & 0.775 [0.72, 0.83] & 25\% / 6\% & \textbf{0.990} & 85\% / 0\% \\
+\hline
+\multicolumn{7}{l}{\footnotesize $^{*}$Prefix-causal decoder, 8 blocks, pretrained init, 100 epochs.}
+\end{tabular}
+\end{small}
+\end{center}
+\vskip -0.1in
+\end{table}
+
+\section{Small autoencoder sweep}
+\label{app:sweep}
+
+\begin{table}[h]
+\caption{Search space of the small autoencoder's Bayesian sweep, and the best configuration found. Learning
+rate and weight decay are sampled log-uniformly.}
+\label{tab:sweep}
+\vskip 0.1in
+\begin{center}
+\begin{small}
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{lll}
+\hline
+Hyperparameter & Values searched & Best \\
+\hline
+Bottleneck $z$ & 16, 32, 64, 128, 256 & 128 \\
+Base width & 16, 32, 64 & 64 \\
+Normalization & batch norm, none & none \\
+Activation & ReLU, LeakyReLU & LeakyReLU \\
+Loss & MSE, L1 & MSE \\
+Learning rate & $10^{-4}$--$10^{-2}$ & $5.7\times10^{-4}$ \\
+Weight decay & $10^{-7}$--$10^{-3}$ & $1.8\times10^{-5}$ \\
+Batch size & 32, 64, 128 & 32 \\
+Augmentation & on, off & on \\
+\hline
+\end{tabular}
+\end{small}
+\end{center}
+\vskip -0.1in
+\end{table}
+
+\section{ViTMAE decoder study}
+\label{app:vitmae}
+
+\begin{table}[h]
+\caption{ViTMAE decoder ablation, 100-epoch runs: web AUROC on real damage, and synthetic MSE-mean AUROC for
+reference. The 40-epoch results are in Appendix~\ref{app:grid}.}
+\label{tab:ablation}
+\vskip 0.1in
+\begin{center}
+\begin{small}
+\setlength{\tabcolsep}{2pt}
+\begin{tabular}{lccccc}
+\hline
+ & & \multicolumn{3}{c}{Web} & Synth. \\
+ & & \multicolumn{2}{c}{MSE} & SSIM & MSE \\
+Decoder & Params & mean & peak & mean & mean \\
+\hline
+Zero-shot, bidir. & -- & 0.826 & 0.743 & 0.864 & 0.978 \\
+Zero-shot, causal & -- & 0.725 & 0.408 & 0.832 & 0.945 \\
+\hline
+Bidir., 8 blocks & 26.1M & \textbf{0.851} & 0.763 & \textbf{0.868} & 0.989 \\
+Bidir., 4 blocks & 13.5M & 0.837 & 0.763 & 0.834 & 0.989 \\
+Bidir., 2 blocks & 7.2M & 0.834 & \textbf{0.768} & 0.815 & 0.988 \\
+Bidir., 1 block & 4.1M & 0.834 & 0.762 & 0.821 & 0.987 \\
+Causal, 8 blocks & 26.1M & 0.850 & \textbf{0.768} & 0.858 & 0.989 \\
+\hline
+Bidir., random init & 26.1M & 0.833 & 0.752 & 0.794 & 0.989 \\
+Causal, random init & 26.1M & 0.831 & 0.767 & 0.796 & 0.987 \\
+Upconv, random init & 12.8M & 0.825 & 0.759 & 0.798 & 0.987 \\
+\hline
+\end{tabular}
+\end{small}
+\end{center}
+\vskip -0.1in
+\end{table}
+
+\textbf{Pretraining transfers, but training the decoder adds little.} The frozen ImageNet encoder never saw a
+golf ball, yet the released decoder, without any training, already reaches 0.826 MSE-mean AUROC on real
+damage (Table~\ref{tab:ablation}). Training a decoder raises this only to 0.825--0.851, a spread well within
+the web set's noise. Depth hardly matters: one block (4.1M parameters) lands within 0.017 of eight on the MSE
+mean. The attention pattern does not matter either: the prefix-causal and bidirectional 8-block decoders tie
+(0.850 and 0.851). The prefix-causal mask hurts only the zero-shot decoder (0.725), whose weights were
+trained with full attention; finetuning recovers performance. Pretrained decoder weights matter mainly for SSIM:
+randomly initialized decoders match the pretrained ones on MSE but reach only 0.794--0.798 SSIM-mean AUROC,
+against 0.858--0.868 for the pretrained 8-block decoders.
+
+\textbf{Longer training lowers the loss more than it improves detection.} Going from 40 to 100 epochs lowered
+the validation loss of every decoder, but moved every web MSE-mean AUROC by at most 0.005. Four decoders were
+still improving at epoch 100 (Appendix~\ref{app:grid}).
+
+\subsection{Full grid results}
+\label{app:grid}
+
+\begin{table}[h]
+\caption{AUROC of every ViTMAE configuration after 40 and 100 epochs, on the web set (real damage) and on
+synthetic damage. Zero-shot rows do not train, so both columns are identical.}
+\label{tab:grid}
+\vskip 0.1in
+\begin{center}
+\begin{small}
+\begin{tabular}{lcccccccc}
+\hline
+ & \multicolumn{2}{c}{MSE mean} & \multicolumn{2}{c}{MSE peak} & \multicolumn{2}{c}{SSIM mean} &
+ \multicolumn{2}{c}{SSIM peak} \\
+Decoder & 40 & 100 & 40 & 100 & 40 & 100 & 40 & 100 \\
+\hline
+\multicolumn{9}{l}{\emph{Web set (real damage)}} \\
+Zero-shot, bidir.        & 0.826 & 0.826 & 0.743 & 0.743 & 0.864 & 0.864 & 0.789 & 0.789 \\
+Zero-shot, causal        & 0.725 & 0.725 & 0.408 & 0.408 & 0.832 & 0.832 & 0.682 & 0.682 \\
+Bidir., 8, pretrained    & 0.847 & 0.851 & 0.765 & 0.763 & 0.864 & 0.868 & 0.803 & 0.813 \\
+Bidir., 8, random        & 0.836 & 0.833 & 0.783 & 0.752 & 0.796 & 0.794 & 0.694 & 0.698 \\
+Bidir., 1, pretrained    & 0.833 & 0.834 & 0.769 & 0.762 & 0.814 & 0.821 & 0.757 & 0.770 \\
+Bidir., 2, pretrained    & 0.829 & 0.834 & 0.759 & 0.768 & 0.812 & 0.815 & 0.765 & 0.771 \\
+Bidir., 4, pretrained    & 0.836 & 0.837 & 0.767 & 0.763 & 0.826 & 0.834 & 0.795 & 0.780 \\
+Causal, 8, pretrained    & 0.849 & 0.850 & 0.769 & 0.768 & 0.850 & 0.858 & 0.803 & 0.798 \\
+Causal, 8, random        & 0.834 & 0.831 & 0.764 & 0.767 & 0.786 & 0.796 & 0.686 & 0.703 \\
+Upconv, random           & 0.824 & 0.825 & 0.755 & 0.759 & 0.792 & 0.798 & 0.717 & 0.735 \\
+\hline
+\multicolumn{9}{l}{\emph{Synthetic damage}} \\
+Zero-shot, bidir.        & 0.978 & 0.978 & 0.950 & 0.950 & 0.924 & 0.924 & 0.953 & 0.953 \\
+Zero-shot, causal        & 0.945 & 0.945 & 0.887 & 0.887 & 0.952 & 0.952 & 0.894 & 0.894 \\
+Bidir., 8, pretrained    & 0.989 & 0.989 & 0.974 & 0.978 & 0.952 & 0.952 & 0.970 & 0.968 \\
+Bidir., 8, random        & 0.982 & 0.989 & 0.963 & 0.972 & 0.916 & 0.930 & 0.839 & 0.935 \\
+Bidir., 1, pretrained    & 0.986 & 0.987 & 0.962 & 0.968 & 0.942 & 0.943 & 0.955 & 0.965 \\
+Bidir., 2, pretrained    & 0.988 & 0.988 & 0.965 & 0.968 & 0.941 & 0.944 & 0.964 & 0.975 \\
+Bidir., 4, pretrained    & 0.987 & 0.989 & 0.969 & 0.975 & 0.943 & 0.946 & 0.969 & 0.961 \\
+Causal, 8, pretrained    & 0.987 & 0.989 & 0.968 & 0.977 & 0.948 & 0.953 & 0.972 & 0.978 \\
+Causal, 8, random        & 0.984 & 0.987 & 0.964 & 0.968 & 0.918 & 0.927 & 0.837 & 0.939 \\
+Upconv, random           & 0.986 & 0.987 & 0.965 & 0.967 & 0.930 & 0.933 & 0.942 & 0.947 \\
+\hline
+\end{tabular}
+\end{small}
+\end{center}
+\end{table}
+
+\begin{table}[h]
+\caption{ViTMAE training: epoch at which each run stopped, its best epoch and best validation loss (masked
+MSE in ImageNet-normalized units), for the 40-epoch (patience 5) and 100-epoch (patience 10) budgets.
+$^{\dagger}$Best epoch within the last 5, so still improving at the cap.}
+\label{tab:training}
+\vskip 0.1in
+\begin{center}
+\begin{small}
+\setlength{\tabcolsep}{3pt}
+\begin{tabular}{lcccccc}
+\hline
+ & \multicolumn{3}{c}{40 epochs} & \multicolumn{3}{c}{100 epochs} \\
+Decoder & stop & best & loss & stop & best & loss \\
+\hline
+Bidir., 8, pre. & 32 & 27 & 0.084 & 53 & 43 & 0.083 \\
+Bidir., 8, rand. & 40 & 40 & 0.162 & 100 & 96$^{\dagger}$ & 0.122 \\
+Bidir., 1, pre. & 40 & 40 & 0.125 & 100 & 97$^{\dagger}$ & 0.118 \\
+Bidir., 2, pre. & 37 & 32 & 0.105 & 100 & 97$^{\dagger}$ & 0.100 \\
+Bidir., 4, pre. & 40 & 38 & 0.096 & 66 & 56 & 0.093 \\
+Causal, 8, pre. & 23 & 18 & 0.093 & 94 & 84 & 0.088 \\
+Causal, 8, rand. & 40 & 39 & 0.150 & 100 & 99$^{\dagger}$ & 0.124 \\
+Upconv, rand. & 39 & 34 & 0.130 & 66 & 56 & 0.120 \\
+\hline
+\end{tabular}
+\end{small}
+\end{center}
+\end{table}
+% TODO: add training/validation loss curves (wandb group vitmae-grid; small-AE sweep run 0rfyew3h).
+% The rubric asks for loss curves under "Parameter optimization".
+
+\end{document} 
+
+
+% This document was modified from the file originally made available by
+% Pat Langley and Andrea Danyluk for ICML-2K. This version was
+% created by Lise Getoor and Tobias Scheffer, it was slightly modified  
+% from the 2010 version by Thorsten Joachims & Johannes Fuernkranz, 
+% slightly modified from the 2009 version by Kiri Wagstaff and 
+% Sam Roweis's 2008 version, which is slightly modified from 
+% Prasad Tadepalli's 2007 version which is a lightly 
+% changed version of the previous year's version by Andrew Moore, 
+% which was in turn edited from those of Kristian Kersting and 
+% Codrina Lauth. Alex Smola contributed to the algorithmic style files.  

@@ -3,6 +3,7 @@ name = "cs541-projectgroup"
 version = "0.1.0"
 requires-python = ">=3.12"
 dependencies = [
+    "huggingface-hub>=2.5.0",
     "anomalib==2.8.0",
     "imagehash>=4.3.2",
     "numpy>=2.5.4",
@@ -27,3 +28,12 @@ torchvision = [{ index = "pytorch-cu132", extra = "cuda", marker = "sys_platform
 name = "pytorch-cu132"
 url = "https://download.pytorch.org/whl/cu132"
 explicit = true
+
+# Installs the shared `golf/` package (editable) into the venv, so the scripts in scripts/<group>/
+# can `from golf.common import ...`. `uv run` does this automatically.
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["golf"]
