@@ -1,11 +1,11 @@
 """ViT-MAE base: Meta's pretrained encoder, frozen; only the decoder is trained on normal golf balls.
 
-  - model: models_mae.mae_vit_base_patch16 (ViT-B/16, 224x224, RGB; decoder 512d x 8), with
+  - model: golf.models_mae.mae_vit_base_patch16 (ViT-B/16, 224x224, RGB; decoder 512d x 8), with
     small compatibility edits (newer timm/numpy, non-RGB channel counts)
   - init: Meta's released encoder+decoder weights (mae_visualize_vit_base.pth);
     --random-decoder keeps the pretrained encoder but starts the decoder from random init
   - frozen: patch embed, cls token, encoder blocks and norm. Trained: decoder_* and mask_token
-  - data: cleaned crops with golf_dataset's augmentation (flips + brightness), resized to 224,
+  - data: cleaned crops with golf.dataset's augmentation (flips + brightness), resized to 224,
     repeated to 3 channels, ImageNet-normalized
   - loss: MAE's masked-patch MSE, counted only on ball pixels
   - optim: AdamW(betas=(0.9, 0.95)), fixed lr, early stopping on val loss with fixed masks
@@ -14,15 +14,15 @@ Saves the full model to checkpoints/vitmae-base-decoder[-random|-zero-shot]-e<ep
 for eval_vitmae.py. The wandb run has the same name: type, then epochs (the --epochs limit; early
 stopping may end sooner, see epochs_run in the summary).
 
-Logs to the team wandb (entity/project from sweep.py, group "vitmae-base"): per-epoch losses, then the
-defect scores (same scoring as eval_vitmae.py), Daniel's four-row reconstruction grid, the same balls
+Logs to the team wandb (ENTITY/PROJECT from golf/common.py, group "vitmae-base"): per-epoch losses, then the
+defect scores (golf.sized_eval, same scoring as eval_vitmae.py), Daniel's four-row reconstruction grid, the same balls
 in one picture per defect size (reconstructions_size_*), MSE/SSIM results against defect size 1-5
 (by_size/*), and every test ball's scores (ball_scores) and pictures (ball_images/*) at every size; also
 saved as balls.csv and balls/*.png next to the checkpoint.
 --no-wandb skips logging; WANDB_MODE=offline logs locally without uploading.
 
-uv run scripts/train_vitmae_base.py [--epochs 40] [--random-decoder] [--tag T]
-uv run scripts/train_vitmae_base.py --zero-shot     # score Meta's decoder as released, no training
+uv run scripts/vitmae/train_vitmae_base.py [--epochs 40] [--random-decoder] [--tag T]
+uv run scripts/vitmae/train_vitmae_base.py --zero-shot     # score Meta's decoder as released, no training
 """
 import argparse
 import csv
@@ -36,12 +36,11 @@ from PIL import Image
 from torch.utils.data import DataLoader
 
 import golf.metrics as ev
-import models_mae
-from golf.common import ROOT
-from eval_vitmae import MEAN, STD, Frozen, Reconstructor, evaluate_sizes, make_grid, make_size_grids
+from golf import models_mae
+from golf.common import ENTITY, PROJECT, ROOT
 from golf.dataset import golf_balls, loader
-from golf.common import ENTITY, PROJECT
-from train_vitmae import fixed_rng
+from golf.sized_eval import (MEAN, STD, Frozen, Reconstructor, evaluate_sizes, fixed_rng, make_grid,
+                             make_size_grids)
 
 CKPT_URL = "https://dl.fbaipublicfiles.com/mae/visualize/mae_visualize_vit_base.pth"
 
@@ -67,7 +66,7 @@ def build_model(random_decoder=False):
 
 
 def preprocess(x):
-    """[N,1,128,128] in [0,1] -> [N,3,224,224] ImageNet-normalized (same as eval_vitmae.Reconstructor)."""
+    """[N,1,128,128] in [0,1] -> [N,3,224,224] ImageNet-normalized (same as golf.sized_eval.Reconstructor)."""
     x = F.interpolate(x, 224, mode="bicubic", align_corners=False).clamp(0, 1).expand(-1, 3, -1, -1)
     mean, std = (torch.tensor(v, device=x.device).view(1, 3, 1, 1) for v in (MEAN, STD))
     return (x - mean) / std
@@ -201,7 +200,7 @@ def main():
 
     run.summary.update({"best_val_loss": best, "best_epoch": best_epoch, "epochs_run": epoch,
                         "checkpoint": f"{a.out}/best.pth"})
-    ev.Defective = Frozen  # seeded scuff noise, as in eval_vitmae.py
+    ev.Defective = Frozen  # seeded scuff noise (golf.sized_eval.Frozen), as in eval_vitmae.py
     recon = Reconstructor(model).to(dev).eval()
     scores = ev.evaluate(recon, dev)
     # run.log, not just the summary: wandb builds charts only from logged metrics

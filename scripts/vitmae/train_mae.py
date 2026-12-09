@@ -7,7 +7,7 @@ saved to checkpoints/mae_<decoder>_d<depth>_<init>[_<tag>].pt (decoder weights +
 The trained grid decoders are on Hugging Face (golf-ball-defect-detection/golf-vitmae-decoders):
 `uv run scripts/vitmae/hf_checkpoints.py pull` downloads them into checkpoints/.
 
-Every run logs to the team wandb (entity/project from sweep.py, group "vitmae-grid"): per-epoch
+Every run logs to the team wandb (entity/project from golf/common.py, group "vitmae-grid"): per-epoch
 losses, then all evaluation metrics and a reconstruction grid in the run summary.
 --no-wandb skips logging; WANDB_MODE=offline logs locally without uploading.
 

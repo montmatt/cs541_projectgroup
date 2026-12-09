@@ -1,14 +1,13 @@
-"""Train Meta's MAE (models_mae.py, unchanged apart from 1-channel support) on normal golf balls.
+"""Train Meta's MAE (golf/models_mae.py, unchanged apart from 1-channel support) on normal golf balls.
 
 Loss is MSE on masked patches, counted only inside the ball (background pixels ignored).
 Saves the best-val model to checkpoints/ and a reconstruction grid per eval.
 
-uv run scripts/train_vitmae.py --overfit     # sanity check: one batch, loss should -> ~0
-uv run scripts/train_vitmae.py [--epochs 200] [--mask-ratio 0.75]
+uv run scripts/vitmae/train_vitmae.py --overfit     # sanity check: one batch, loss should -> ~0
+uv run scripts/vitmae/train_vitmae.py [--epochs 200] [--mask-ratio 0.75]
 """
 import argparse
 import math
-from contextlib import contextmanager
 
 import numpy as np
 import torch
@@ -16,7 +15,8 @@ from PIL import Image
 
 from golf.common import ROOT
 from golf.dataset import golf_balls, loader
-from models_mae import MaskedAutoencoderViT
+from golf.models_mae import MaskedAutoencoderViT
+from golf.sized_eval import fixed_rng
 
 
 def build_model():
@@ -31,16 +31,6 @@ def ball_loss(model, x, ball, mask_ratio):
     err = (pred - model.patchify(x)) ** 2           # [N, L, p*p]
     w = model.patchify(ball) * mask[..., None]      # inside ball AND in a masked patch
     return (err * w).sum() / w.sum().clamp(min=1), pred, mask
-
-
-@contextmanager
-def fixed_rng(dev):
-    """Seed 0 inside the block, then restore the outer RNG, so eval uses the same masks every
-    time without resetting training's shuffle/mask/augmentation randomness."""
-    cpu = dev == "cpu"
-    with torch.random.fork_rng(devices=[] if cpu else None, device_type="cuda" if cpu else dev):
-        torch.manual_seed(0)
-        yield
 
 
 @torch.no_grad()
