@@ -30,7 +30,7 @@
 
 % Packages hyperref and algorithmic misbehave sometimes.  We can fix
 % this with the following command.
-\newcommand{\theHalgorithm}{\arabic{algorithm}}
+% \newcommand{\theHalgorithm}{\arabic{algorithm}}
 
 \usepackage[accepted]{cs541}
 
@@ -474,7 +474,7 @@ damage (Table~\ref{tab:ablation}). Training a decoder raises this only to 0.825-
 the web set's noise. Depth hardly matters: one block (4.1M parameters) lands within 0.017 of eight on the MSE
 mean. The attention pattern does not matter either: the prefix-causal and bidirectional 8-block decoders tie
 (0.850 and 0.851). The prefix-causal mask hurts only the zero-shot decoder (0.725), whose weights were
-trained with full attention; finetuning removes the gap. Pretrained decoder weights matter mainly for SSIM:
+trained with full attention; finetuning recovers performance. Pretrained decoder weights matter mainly for SSIM:
 randomly initialized decoders match the pretrained ones on MSE but reach only 0.794--0.798 SSIM-mean AUROC,
 against 0.858--0.868 for the pretrained 8-block decoders.
 
