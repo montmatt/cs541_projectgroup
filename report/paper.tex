@@ -312,6 +312,15 @@ per ViTMAE decoder on an A100. PatchCore's 0.07--0.10 AUROC lead thus costs 27 t
 \textbf{Synthetic damage only checks that a model runs.} Every approach, even a single image statistic, is
 near the ceiling on it, so only real damage can choose between methods.
 
+\textbf{Why PatchCore wins.} PatchCore never reconstructs the ball: it compares each patch's pretrained
+features with the nearest normal patch, so damage cannot be redrawn away, whereas the reconstruction models
+partly reproduce it (Figure~\ref{fig:recon}) and lose part of their error. How its map is reduced matters as
+much as the features. The map mean (0.923) beats both the blurred peak (0.863) and anomalib's own ball score
+(0.845), which keeps only the single most anomalous patch. Much real damage is spread out (wear, dirt,
+scuffs), which a mean over the ball accumulates, while a single-patch score is also raised by a normal ball's
+brand text, the same failure that sinks the MSE peaks. We did not ablate these explanations, so they remain
+hypotheses consistent with the scores.
+
 \textbf{Failure cases.} The normal balls that scored highest had brand names or stripes, which the training
 balls rarely show. Missed defects include faint scuffs but also some visible cracks. Reconstruction models
 also reproduce damage: in Figure~\ref{fig:recon} the trained ViTMAE redraws the gouge and part of the
@@ -335,8 +344,14 @@ Damaged golf balls can be detected without examples of damage, but synthetic dam
 well. All three approaches reach 0.98--0.99 AUROC on heavy synthetic damage but 0.82--0.92 on real web
 photos, where PatchCore's mean anomaly map is best (0.923 AUROC, 69\% caught at 6\% false alarms) without any
 training. The 14M-parameter autoencoder ties the trained ViTMAE decoders, whose depth and attention pattern
-made little difference. Next steps are a larger real test set with a real validation split, color input for mud and
-grass stains, training balls with prints and logos, and a ball detector to process whole images.
+made little difference.
+
+\textbf{Future work.} The largest gain would come from more real data: a few hundred damaged balls would
+shrink the confidence intervals enough to separate the middle of the ranking, and a held-out real validation
+split would let thresholds be set without touching test balls. Training on balls with prints, logos and
+stripes should remove the most common false alarm, brand text, and color input would expose mud and grass
+stains that grayscale hides. Finally, a ball detector in front of the models that passes bounding boxes 
+would turn the pipeline into one that processes whole photos.
 
 \clearpage
 \bibliography{paper}
