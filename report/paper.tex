@@ -103,28 +103,28 @@
 \begin{abstract} 
 We treat damage detection of golf balls as unsupervised anomaly detection:
 models learn from normal balls only and flag balls that depart from them. We built a clean training dataset of 2,731 grayscale ball crops and a test set of 275 real balls from web photos (104 damaged). We evaluated three approaches: (1) PatchCore~\citep{roth2022patchcore} with an ImageNet-pretrained backbone, (2) a frozen, pretrained ViTMAE-Large~\citep{he2022mae} encoder with finetuned decoders that vary in attention, depth, and initialization, and (3) a 14M-parameter convolutional autoencoder tuned via
-Bayesian hyperparameter sweep. On heavy synthetic damage all three reach 0.98--0.99 AUROC, but on real
+a Bayesian hyperparameter sweep. On heavy synthetic damage all three reach 0.98--0.99 AUROC, but on real
 damage they fall to 0.82--0.92. PatchCore's mean anomaly map is best (0.923 AUROC, 69\% of damaged balls
 caught at 6\% false alarms). The small autoencoder (0.820) is statistically tied with the trained ViTMAE
-decoders (0.850) with about 24 times fewer parameters. All code can be found on our GitHub page~\footnote{https://github.com/montmatt/golf-ball-defect-detection}.
+decoders (0.850) with about 24 times fewer parameters. All code can be found on our GitHub page\footnote{\url{https://github.com/montmatt/golf-ball-defect-detection}}.
 \end{abstract}
 
 \section{Introduction}
-A golf ball's surface is engineered and damage to that surface changes how the ball flies. Testing has shown that even a light scuff
+A golf ball's surface is engineered, and damage to that surface changes how the ball flies. Testing has shown that even a light scuff
 can push a shot several yards off its intended line~\citep{mygolfspy_scuff}. But a damaged ball is hard to spot by
-eye especially when mixed with many good ones. A system that flags damaged balls
+eye, especially when mixed with many good ones. A system that flags damaged balls
 automatically from a photograph would be useful to players, driving ranges, and ball recyclers alike.
 
-We frame this as \emph{unsupervised} defect detection: every model is trained on only normal golf balls, and our training dataset comes from public golf ball image that were collected for object detection. We attempt to answer the question:
+We frame this as \emph{unsupervised} defect detection: every model is trained on only normal golf balls, and our training dataset comes from public golf ball images that were collected for object detection. We attempt to answer the question:
 \emph{can damaged golf balls be detected when we don't train on any examples of damage?} We find that we can, though less
-well than synthetic tests suggest: the best score catches 69\% of real damaged balls with 6\% false alarm.
+well than synthetic tests suggest: the best score catches 69\% of real damaged balls with 6\% false alarms.
 
 \subsection{Research contributions}
 \begin{itemize}
 \item Training sets for anomaly detection are typically designed for manufacturing, where images are captured from a single view in a controlled setting. Our approach differs in that we train on images from various settings, ranging
 from indoor close-ups to distant shots on a course. Our images often contain several balls with blurred and noisy frames.
-\item The pretrained models we compare against are expensive: 25M parameters plus a 125\,MB memory bank for PatchCore and 330M parameters for ViTMAE-L. By contrast, We train a 14M-parameter autoencoder from scratch that matches the trained ViTMAE.
-\item We are the first that we are aware of to train anomaly detection models specifically for the task of detecting damaged golf balls.
+\item The pretrained models we compare against are expensive: 25M parameters plus a 125\,MB memory bank for PatchCore and 330M parameters for ViTMAE-L. By contrast, we train a 14M-parameter autoencoder from scratch that matches the trained ViTMAE.
+\item To our knowledge, we are the first to train anomaly detection models specifically for the task of detecting damaged golf balls.
 \item We collect and hand-verify a test set of real damaged and normal golf balls from the web, and show
   that synthetic damage greatly overstates how well every method detects real damage.
 \end{itemize}
@@ -137,7 +137,7 @@ misalignments and can miss texture changes, so \citet{bergmann2019ssim} score th
 (SSIM)~\citep{wang2004ssim} between input and reconstruction instead. Such a model stores nothing beyond its
 weights; its main risk is generalizing too well and reproducing defects too. ViTMAE~\citep{he2022mae} is an
 autoencoder built on a Vision Transformer~\citep{dosovitskiy2021vit}. It is trained in a manner akin to BERT's masked language
-modeling~\citep{devlin2019bert} task -- it hides 75\% of the input patches, encodes the visible ones, and a light
+modeling~\citep{devlin2019bert} task: it hides 75\% of the input patches, encodes the visible ones, and a light
 transformer decoder reconstructs the hidden ones.
 
 \textbf{Feature-based methods} compare a test image's features, from a network pretrained on a large dataset,
@@ -163,14 +163,14 @@ Ultralytics\footnote{\url{https://platform.ultralytics.com/xu-wen/datasets/golf-
 (3,237 images, all normal balls). Cropping every box of at least 32 pixels gives 4,320 crops. SHA-256 hashes
 drop exact duplicates, perceptual hashes (Hamming distance $\le 1$) keep the sharpest of each near-duplicate
 group, and crops with Laplacian variance below 40 are dropped as blurry, leaving 2,731 crops: 2,088
-training, 402 validation and 241 test, in each dataset's original split. These splits are an artifact from the object detection dataset, and use the terms "test normals" and "validation normals" to refer to the training dataset rather than our web test data with damaged examples.
+training, 402 validation and 241 test, in each dataset's original split. These splits are an artifact of the object detection datasets, and we use the terms ``test normals'' and ``validation normals'' to refer to the training dataset rather than our web test data with damaged examples.
 
 \textbf{Real-damage test set.} We collected web photos of damaged balls (broken, cracked, split, scuffed,
 dirty, muddy or worn) and of normal ones, and checked every image by hand. Balls covered in logos or prints
 were excluded, because the training balls carry at most ordinary brand text. The same cropping and cleaning
-leave 275 crops from 235 images, 104 damaged and 171 normal, with no near-duplicates from the training crop. The
+leave 275 crops from 235 images, 104 damaged and 171 normal, with no near-duplicates from the training crops. The
 photos come mostly from stock-photo previews, golf sites, Reddit, YouTube thumbnails and marketplace
-listings; they remain their owners' property and we keep each source URL using them only for evaluation.
+listings; they remain their owners' property; we keep each source URL and use them only for evaluation.
 Figure~\ref{fig:examples} shows examples.
 
 \begin{figure}[t]
@@ -210,7 +210,7 @@ validation reconstruction error (Appendix~\ref{app:sweep}).
 
 \begin{table}[t]
 \caption{Main comparison. AUROC with 95\% bootstrap interval; caught /
-flagged at the test-calibrated threshold. Synth.: synthetic-damage AUROC. Parameters (trained / total):
+flagged at the web-calibrated threshold. Synth.: synthetic-damage AUROC. Parameters (trained / total):
 PatchCore 0 / 25M + 125\,MB bank, ViTMAE 26M / 330M, small AE 14M / 14M. See Appendix~\ref{app:full} for full results.}
 \label{tab:main}
 \vskip 0.1in
@@ -349,8 +349,8 @@ made little difference.
 \textbf{Future work.} The largest gain would come from more real data: a few hundred damaged balls would
 shrink the confidence intervals enough to separate the middle of the ranking, and a held-out real validation
 split would let thresholds be set without touching test balls. Training on balls with prints, logos and
-stripes should remove the most common false alarm, brand text, and color input would expose mud and grass
-stains that grayscale hides. Finally, a ball detector in front of the models that passes bounding boxes 
+stripes should remove the most common false alarm (brand text), and color input would expose mud and grass
+stains that grayscale hides. Finally, a ball detector in front of the models that passes bounding boxes
 would turn the pipeline into one that processes whole photos.
 
 \clearpage
@@ -472,7 +472,7 @@ Upconv, random init & 12.8M & 0.825 & 0.759 & 0.798 & 0.987 \\
 
 \textbf{Pretraining transfers, but training the decoder adds little.} The frozen ImageNet encoder never saw a
 golf ball, yet the released decoder, without any training, already reaches 0.826 MSE-mean AUROC on real
-damage (Table~\ref{tab:ablation}). Training a decoder only raises this to 0.825--0.851, a spread well within
+damage (Table~\ref{tab:ablation}). Training a decoder only moves this to 0.825--0.851, a spread well within
 the web set's noise. Depth hardly matters: one block (4.1M parameters) lands within 0.017 of eight on the MSE
 mean. The attention pattern does not matter either: the prefix-causal and bidirectional 8-block decoders tie
 (0.850 and 0.851). The prefix-causal mask hurts only the zero-shot decoder (0.725), whose weights were
