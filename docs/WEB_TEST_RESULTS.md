@@ -97,7 +97,7 @@ score.
 ```bash
 uv run scripts/vitmae/hf_checkpoints.py pull --pattern "mae_*_d8_pretrained_ep100.pt"   # needs a read token
 uv run scripts/web_test/score_models.py
-uv run --with anomalib==2.8.0 --with timm --with torchvision scripts/web_test/score_patchcore.py   # ~8 min
+uv run scripts/web_test/score_patchcore.py   # ~8 min
 uv run scripts/web_test/tables.py      # full tables (incl. validation-threshold columns) -> results/web_test/tables.md
 uv run scripts/web_test/tables.py --examples small-ae "mse mean"
 ```

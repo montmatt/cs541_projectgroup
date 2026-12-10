@@ -8,8 +8,6 @@ What's in here:
 - Reconstructor turns a Meta MAE into something golf.metrics can score: it takes a batch of 128x128
   balls and gives back reconstructions of the same size. Like golf.vitmae.GolfMAE, it runs 4 passes with
   fixed masks and only uses each patch's prediction from the passes where that patch was hidden.
-- Frozen is the heavy synthetic defect set (golf.dataset.Defective) with the scuff noise seeded, so every
-  run gets exactly the same damage.
 - SizedDefective paints the same damage at sizes 1 to 5 (SIZES), to see how small a defect each model
   can still catch.
 - evaluate_sizes and score_balls score the test balls at every size. make_grid and make_size_grids draw
@@ -92,24 +90,6 @@ class Reconstructor(nn.Module):
             out = (out * self.std + self.mean).mean(1, keepdim=True)
             out = F.interpolate(out, x.shape[-1], mode="bilinear", antialias=True)
         return out.clamp(0, 1)
-
-
-class Frozen(torch.utils.data.Dataset):
-    """Defective, but with the scuff noise seeded per ball.
-
-    add_defect draws the scuff noise from torch's global random state, so without this the damage would
-    come out slightly different every run."""
-
-    def __init__(self, ds):
-        self.ds = Defective(ds)
-
-    def __len__(self):
-        return len(self.ds)
-
-    def __getitem__(self, i):
-        with torch.random.fork_rng(devices=[]):
-            torch.manual_seed(i)
-            return self.ds[i]
 
 
 def add_sized_defect(img, mask, rng, size):
@@ -195,7 +175,7 @@ def make_grid(model, dev, n=8, size=None):
     restorations. The damage is the heavy set by default, or the given defect size."""
     test = golf_balls("test")
     rows = []
-    for ds in (test, SizedDefective(test, size) if size else Frozen(test)):
+    for ds in (test, SizedDefective(test, size) if size else Defective(test)):
         x, r, _ = restore(model, ds, grid_balls(n, test), dev)
         rows += [torch.cat(list(t[:, 0]), 1) for t in (x, r)]
     return to_image(torch.cat(rows))

@@ -16,11 +16,10 @@ import torch.nn as nn
 import torch.nn.functional as F
 from torch.utils.data import DataLoader
 
-import golf.metrics as ev
 from golf.dataset import golf_balls
 from golf.metrics import evaluate, get_device
 from golf.models_mae import MaskedAutoencoderViT
-from golf.sized_eval import Frozen, Reconstructor, evaluate_sizes
+from golf.sized_eval import Reconstructor, evaluate_sizes
 
 # Checkpoints don't store head counts, so look them up by embedding size: (encoder, decoder) heads for
 # Meta's ViT-B, train_vitmae.build_model and checkpoints-v1. checkpoints-v1's config was never committed;
@@ -75,7 +74,6 @@ if __name__ == "__main__":
                    help="keep: 1/4 visible per pass, as in training; hide: 1/4 hidden")
     p.add_argument("--sizes", action="store_true", help="also score defect sizes 1-5")
     a = p.parse_args()
-    ev.Defective = Frozen  # evaluate() looks up Defective in golf.metrics, so swap in the seeded version there
     dev = get_device()
     for path in a.checkpoints:
         print(f"\n{path}  (eval mask {a.eval_mask})", flush=True)

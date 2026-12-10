@@ -16,7 +16,7 @@ Logs to the team wandb (group "patchcore", --no-wandb to skip) and saves the ban
 checkpoints/patchcore-c<percent>[-fp16][-s<size>][-n<k>][-<tag>]/.
 
 uv run scripts/patchcore/patchcore.py [--coreset 0.1] [--num-neighbors 9] [--precision float32] [--image-size 256]
-uv run scripts/patchcore/patchcore.py --coreset 0.01 --precision float16 --image-size 224   # the paper's run
+uv run scripts/patchcore/patchcore.py --coreset 0.01 --precision float16 --image-size 224   # fits a 12 GB card
 """
 import argparse
 import csv
@@ -30,9 +30,9 @@ from anomalib.models.image.patchcore.lightning_model import Patchcore
 from torch.utils.data import DataLoader
 
 from golf.common import ENTITY, PROJECT, ROOT
-from golf.dataset import golf_balls
+from golf.dataset import Defective, golf_balls
 from golf.metrics import auroc, get_device
-from golf.sized_eval import SIZES, Frozen, SizedDefective, grid_balls, to_image
+from golf.sized_eval import SIZES, SizedDefective, grid_balls, to_image
 
 NAMES = ("patchcore", "patchcore map mean", "patchcore map peak")
 
@@ -117,7 +117,7 @@ def make_grid(pc, dev, shade, size=None, n=8):
     anomaly maps. It shows the same balls as golf.sized_eval.make_grid."""
     test = golf_balls("test")
     rows = []
-    for ds in (test, SizedDefective(test, size) if size else Frozen(test)):
+    for ds in (test, SizedDefective(test, size) if size else Defective(test)):
         x, m = (torch.stack(t).to(dev) for t in zip(*(ds[i] for i in grid_balls(n, test))))
         rows += [torch.cat(list(t[:, 0]), 1) for t in (x, shade(pc.predict(x, m)[1], m))]
     return to_image(torch.cat(rows))
@@ -187,7 +187,7 @@ def main():
     sv = scores(pc, val, dev)
     shade = Shade(sv)
     s0 = score_balls(pc, test, dev, 0, balls, folder, shade)
-    heavy = results(sv, s0, scores(pc, Frozen(test), dev))
+    heavy = results(sv, s0, scores(pc, Defective(test), dev))
     for name in NAMES:
         print(f"{name:18s}: test AUROC {heavy[f'{name}/auroc']:.3f}  |  threshold {heavy[f'{name}/threshold']:.4f}: "
               f"defects caught {heavy[f'{name}/caught']:.2f}, normals flagged {heavy[f'{name}/flagged']:.2f}")

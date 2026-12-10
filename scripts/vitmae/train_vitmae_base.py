@@ -44,7 +44,7 @@ import golf.metrics as ev
 from golf import models_mae
 from golf.common import ENTITY, PROJECT, ROOT
 from golf.dataset import golf_balls, loader
-from golf.sized_eval import (MEAN, STD, Frozen, Reconstructor, evaluate_sizes, fixed_rng, make_grid,
+from golf.sized_eval import (MEAN, STD, Reconstructor, evaluate_sizes, fixed_rng, make_grid,
                              make_size_grids)
 
 CKPT_URL = "https://dl.fbaipublicfiles.com/mae/visualize/mae_visualize_vit_base.pth"
@@ -156,7 +156,7 @@ def main():
                      tags=[a.tag] if a.tag else None, mode="disabled" if a.no_wandb else None)
 
     torch.manual_seed(0)
-    dev = "mps" if torch.backends.mps.is_available() else "cuda" if torch.cuda.is_available() else "cpu"
+    dev = ev.get_device()
     out = ROOT / "checkpoints" / a.out
     out.mkdir(parents=True, exist_ok=True)
 
@@ -207,7 +207,6 @@ def main():
 
     run.summary.update({"best_val_loss": best, "best_epoch": best_epoch, "epochs_run": epoch,
                         "checkpoint": f"{a.out}/best.pth"})
-    ev.Defective = Frozen  # use the seeded scuff noise (golf.sized_eval.Frozen), as eval_vitmae.py does
     recon = Reconstructor(model).to(dev).eval()
     scores = ev.evaluate(recon, dev)
     # use run.log, not just the summary: wandb only draws charts for logged metrics

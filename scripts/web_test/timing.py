@@ -1,7 +1,7 @@
 """Inference cost per ball on this machine: wall time (batch 16, after warm-up) and stored size, for the
 small AE, the trained ViTMAE (4 masked passes) and PatchCore (bank from score_patchcore.py).
 
-uv run --with anomalib==2.8.0 --with timm --with torchvision scripts/web_test/timing.py
+uv run scripts/web_test/timing.py
 """
 import importlib.util
 import time

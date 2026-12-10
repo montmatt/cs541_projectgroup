@@ -9,8 +9,7 @@ before its k-center-greedy coreset. Here pass 1 keeps only their sparse random p
 the full embeddings of just the selected patches. Scores: "patchcore" = anomalib's ball score;
 "map mean" / "map peak" = its anomaly map resized to the crop, ball mean / max of the 9x9-blurred map.
 
-anomalib is not a project dependency (it pins heavy extras), so run it in a throwaway env:
-uv run --with anomalib==2.8.0 --with timm --with torchvision scripts/web_test/score_patchcore.py [--coreset 0.01]
+uv run scripts/web_test/score_patchcore.py [--coreset 0.01]
 """
 import argparse
 import csv

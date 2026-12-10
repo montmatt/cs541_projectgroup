@@ -17,6 +17,7 @@ from PIL import Image
 
 from golf.common import ROOT
 from golf.dataset import golf_balls, loader
+from golf.metrics import get_device
 from golf.models_mae import MaskedAutoencoderViT
 from golf.sized_eval import fixed_rng
 
@@ -73,7 +74,7 @@ def main():
     a = p.parse_args()
 
     torch.manual_seed(0)
-    dev = "mps" if torch.backends.mps.is_available() else "cuda" if torch.cuda.is_available() else "cpu"
+    dev = get_device()
     out = ROOT / "checkpoints"
     out.mkdir(exist_ok=True)
     print(f"device {dev}")
