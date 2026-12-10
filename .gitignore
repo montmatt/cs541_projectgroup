@@ -3,8 +3,9 @@
 .vscode
 __pycache__
 .DS_Store
+.idea/
 checkpoints
-wandb
+wandb/
 mae_preview.png
 defects_preview.png
 report/build

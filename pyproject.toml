@@ -4,13 +4,26 @@ version = "0.1.0"
 requires-python = ">=3.12"
 dependencies = [
     "huggingface-hub>=2.5.0",
+    "anomalib==2.8.0",
     "imagehash>=4.3.2",
     "numpy>=2.5.4",
     "opencv-python>=5.0.0.93",
     "pillow>=13.0.0",
+    "timm>=1.0.31",
     "torch>=2.15.0",
+    "torchvision>=0.29.2",
     "wandb>=0.31.2",
 ]
+
+# Windows gets the NVIDIA CUDA build of torch; macOS (MPS) and Linux (CUDA already) use PyPI.
+[tool.uv.sources]
+torch = [{ index = "pytorch-cu132", marker = "sys_platform == 'win32'" }]
+torchvision = [{ index = "pytorch-cu132", marker = "sys_platform == 'win32'" }]
+
+[[tool.uv.index]]
+name = "pytorch-cu132"
+url = "https://download.pytorch.org/whl/cu132"
+explicit = true
 
 # Installs the shared `golf/` package (editable) into the venv, so the scripts in scripts/<group>/
 # can `from golf.common import ...`. `uv run` does this automatically.
