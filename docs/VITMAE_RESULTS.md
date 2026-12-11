@@ -3,7 +3,7 @@
 A frozen, pretrained ViTMAE-Large encoder with a range of finetuned decoders, scored as golf ball anomaly
 detectors. This page explains how runs are evaluated, collects the results of the experiment grid at
 two training budgets (40 and 100 epochs), and records what we learned. For the code, the
-commands and the model description, see the ViTMAE section of the [README](../README.md).
+commands and the model description, see [`VITMAE.md`](VITMAE.md).
 [`COLAB.md`](COLAB.md) covers running the grid.
 
 ## Setup
@@ -167,7 +167,7 @@ train, so their two columns are identical by construction.
 
 **1. The synthetic defects are too easy to rank decoders.** Every trained row scores between 0.983 and
 0.989 MSE-mean AUROC, and even the untrained zero-shot decoder gets 0.979. With 241 test balls and
-one seed, gaps of about 0.005 are within noise. The tuned conv autoencoder (`best.pt`, README) reaches
+one seed, gaps of about 0.005 are within noise. The tuned conv autoencoder (`best.pt`, [`AUTOENCODER.md`](AUTOENCODER.md)) reaches
 0.983 mean / 0.978 peak on the same defects. The best ViTMAE runs match its peak score (0.978) and
 improve the mean by only 0.006. On these defects, the pretrained transformer gives no clear advantage
 over a small conv AE.
@@ -205,7 +205,7 @@ transformers on peaks, but well ahead of the random-init transformers on SSIM pe
 observation 1, that's not a significant win.
 
 **6. SSIM peak is not informative on these defects.** An *untrained*, randomly initialized conv AE
-already reaches 0.987 SSIM-peak AUROC (README caveat), because the flat black chunks have no local
+already reaches 0.987 SSIM-peak AUROC ([`VITMAE.md`](VITMAE.md) caveat), because the flat black chunks have no local
 variance and SSIM punishes that heavily, whatever the reconstruction. Every ViTMAE run is below that
 floor. SSIM-peak differences between rows say more about how each decoder handles the artificial
 chunks than about anomaly detection.

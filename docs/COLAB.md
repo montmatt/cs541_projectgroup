@@ -138,7 +138,7 @@ upload new ones as described in section 11. Re-score one with
 `!uv run scripts/evaluate.py checkpoints/<file>.pt --mae [--eval-mask hide]`.
 
 Keep in mind that even an untrained model gets about 0.99 SSIM-peak AUROC on the synthetic defects
-(see the README), so treat the SSIM numbers relative to that floor. [`VITMAE_RESULTS.md`](VITMAE_RESULTS.md)
+(see [`VITMAE.md`](VITMAE.md)), so treat the SSIM numbers relative to that floor. [`VITMAE_RESULTS.md`](VITMAE_RESULTS.md)
 explains each metric and records the results and observations from the 40- and 100-epoch grids.
 
 ## 10. More experiments (e.g. longer training)
@@ -159,9 +159,8 @@ for each new setting.
 ## 11. Save checkpoints to Hugging Face (optional)
 
 Uploading doesn't need Colab. The checkpoints are already on Drive, so the usual way is to push from
-your own machine through Google Drive for desktop (see "Sharing checkpoints on Hugging Face" in the
-README). To push from the notebook instead, add a write token to Colab Secrets as `HF_TOKEN` (same steps
-as the README), then:
+your own machine through Google Drive for desktop (see [`HF_CHECKPOINTS.md`](HF_CHECKPOINTS.md)). To push from the notebook instead, add a write token to Colab Secrets as `HF_TOKEN` (same steps
+as in that file), then:
 
 ```python
 import os
